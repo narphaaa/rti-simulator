@@ -83,9 +83,9 @@ this length becomes the weight w_ij for that link-voxel pair.
 
 ### why it's hard
 
-we have M = 28 measurements but N = 1000+ unknowns. the system is heavily underdetermined (M << N). infinitely many x vectors could produce the same measurements y.
+we have M = 276 measurements but N = 8,000 unknowns. the system is heavily underdetermined (M << N). infinitely many x vectors could produce the same measurements y.
 
-additionally, W^T W has rank at most M = 28, but size N x N = 1000 x 1000. this means it's singular and cannot be inverted directly.
+additionally, W^T W has rank at most M = 276, but size N x N = 8,000 x 8,000. this means it's singular and cannot be inverted directly.
 
 ### back-projection
 
@@ -112,7 +112,13 @@ d/dx ||Wx - y||^2 = 2 W^T (Wx - y) = 0
 W^T W x = W^T y
 ```
 
-this requires inverting W^T W, which is singular. the pseudoinverse gives a minimum-norm solution, but it amplifies noise because the small eigenvalues of W^T W create large coefficients in the inverse.
+this requires inverting W^T W, which is singular, so there isn't one answer. the pseudoinverse picks the smallest image out of all those that fit the data. when the links are independent, that is:
+
+```
+x = W^T (W W^T)^{-1} y
+```
+
+when some links repeat information that others already have, W W^T is singular too. its zero eigenvalues are dropped instead of divided by. small eigenvalues are still a problem: dividing by them turns a little noise into a lot of image.
 
 ### Tikhonov regularisation
 
@@ -134,39 +140,92 @@ x = (W^T W + lambda I)^{-1} W^T y
 
 adding lambda * I to W^T W shifts all eigenvalues by lambda, making the matrix positive definite and invertible. small eigenvalues that would cause numerical instability are now bounded below by lambda.
 
+### the links x links form
+
+W^T W is N x N, one row for each voxel. at 32,768 voxels that's 8.6GB. but start from this, which is true because both sides multiply out to W^T W W^T + lambda W^T:
+
+```
+(W^T W + lambda I) W^T = W^T (W W^T + lambda I)
+```
+
+multiply on the left by (W^T W + lambda I)^{-1} and on the right by (W W^T + lambda I)^{-1}:
+
+```
+W^T (W W^T + lambda I)^{-1} = (W^T W + lambda I)^{-1} W^T
+```
+
+so x can be found with an M x M matrix, one row for each link. its size doesn't depend on the resolution.
+
+### one decomposition for every lambda
+
+W W^T is symmetric, so it can be written as U S U^T, with the eigenvalues s_i on the diagonal of S. then:
+
+```
+(W W^T + lambda I)^{-1} y = U (S + lambda I)^{-1} U^T y
+```
+
+S + lambda I is diagonal, so inverting it is one division per link. the decomposition is done once per room, and any lambda is nearly free afterwards.
+
+### the smooth prior
+
+Tikhonov is the most likely image if every voxel is independent and usually near zero. people cover many voxels, so a better assumption is that nearby voxels are correlated:
+
+```
+C_ab = exp(-distance(a, b) / 0.3m)
+```
+
+the penalty becomes lambda * x^T C^{-1} x, and the solution becomes:
+
+```
+x = C W^T (W C W^T + lambda I)^{-1} y
+```
+
+this is still links x links. C itself is voxels x voxels, but only the product C W^T is needed, and that's each link's row of W, blurred. setting C = I gives Tikhonov again.
+
 ### lambda selection
 
 - lambda -> 0: approaches least-squares, noisy and unstable
-- lambda -> infinity: x -> 0, over-smoothed to nothing
+- lambda -> infinity: x -> 0, faded to nothing
 - optimal lambda: balances data fit and solution stability
 
-in practice, lambda = 1.0 works well for this problem. more rigorous methods (L-curve, generalised cross-validation) exist but are beyond the scope of this project.
+the simulator uses generalised cross-validation (Golub, Heath and Wahba, 1979). the idea is to hide one measurement, reconstruct from the rest, and see how well the hidden one is predicted. there's a shortcut that scores this for every measurement at once:
+
+```
+r_i = lambda / (s_i + lambda)
+z   = U^T y
+
+score(lambda) = mean((r_i z_i)^2) / mean(r_i)^2
+```
+
+the lambda with the lowest score wins, out of 71 values spread over 7 powers of ten. it doesn't need to know the noise level.
 
 ## 4. evaluation metrics
 
-### mean squared error (MSE)
+### finding people
+
+adding up each vertical column of the image gives a floor map. people are its peaks: the highest point, then the next highest at least 0.5m away, and so on. each position is refined to the centre of mass of the area around it. an image whose brightest voxel is under 0.4 dB/m counts as an empty room.
+
+### location error
+
+targets are paired with real people so that the total distance is smallest. the error is the distance on the floor within a pair:
 
 ```
-MSE = (1/N) * sum_j (x_hat_j - x_true_j)^2
+error = sqrt((x_found - x_true)^2 + (y_found - y_true)^2)
 ```
-
-measures overall reconstruction accuracy. lower is better, 0 is perfect.
-
-### localisation error
-
-```
-error = ||centroid(x_hat) - centroid(x_true)||
-```
-
-where the centroid is the attenuation-weighted centre of mass. measures how far the detected peak is from the true object position.
 
 ### detection statistics
 
-using a threshold to binarise the reconstruction:
-- **true positive (TP)**: voxel is occupied AND detected
-- **false positive (FP)**: voxel is empty BUT detected
-- **false negative (FN)**: voxel is occupied BUT missed
-- **true negative (TN)**: voxel is empty AND not detected
+- **found**: a target within 0.25m of the person
+- **missed**: a person with no target near them
+- **false target**: a target that isn't anyone
+
+### image correlation
+
+how closely two images agree, voxel by voxel, whatever their scale. 1 is identical and 0 is unrelated:
+
+```
+correlation = cov(x_hat, x_true) / (std(x_hat) * std(x_true))
+```
 
 ## 5. physical constants
 
@@ -179,4 +238,4 @@ using a threshold to binarise the reconstruction:
 | concrete | 10-15 |
 | metal | 30+ |
 
-human body attenuation is primarily due to water content (~60% of body mass). water has a high dielectric constant at 2.4GHz, causing significant RF absorption.
+these are rough, effective values for a straight-line model. body tissue on its own absorbs far more than 5 dB/m at 2.4GHz, because of its water content. what a receiver sees is much smaller, because most of the signal that arrives has bent around the body instead of going through it.

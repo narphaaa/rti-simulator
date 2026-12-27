@@ -2,111 +2,115 @@
 
 ## 1. test plan
 
-testing is structured in three layers:
+testing is structured in five layers:
 
-1. **unit tests**: verify individual components (voxel grid indexing, node network generation, etc.)
-2. **integration tests**: verify the full pipeline (scene -> forward model -> reconstruction -> evaluation)
-3. **parameter sweep tests**: explore how system performance varies with configuration changes
+1. **unit tests**: verify individual components against hand calculations or a slower, simpler method
+2. **integration tests**: run the whole program (scene -> measurements -> reconstruction -> detection) and check what comes out
+3. **regression tests**: re-run the published study and fail if any number in the docs has drifted
+4. **cross-platform tests**: check that the browser build gives the same answers as the native one
+5. **browser tests**: open every page of the website and use the live demo
 
-## 2. unit test results
+the native tests use [Catch2](https://github.com/catchorg/Catch2) and live in `tests/`. the browser ones use Node's test runner and Playwright and live in `web/test/`.
 
-### 2.1 voxel grid
+```bash
+ctest --test-dir build --output-on-failure
+```
 
-| test | input | expected | actual | pass |
-|---|---|---|---|---|
-| grid dimensions | room 2x2x2, voxel 0.1m | 20x20x20 = 8000 voxels | 20x20x20 = 8000 | ✓ |
-| grid dimensions | room 2x2x2, voxel 0.2m | 10x10x10 = 1000 voxels | 10x10x10 = 1000 | ✓ |
-| flat index (0,0,0) | nx=20 | 0 | 0 | ✓ |
-| flat index (19,19,19) | nx=20, ny=20 | 7999 | 7999 | ✓ |
-| round-trip 3D->flat->3D | (5, 10, 15) | (5, 10, 15) | (5, 10, 15) | ✓ |
-| voxel centre | (0,0,0) at 0.1m | (0.05, 0.05, 0.05) | (0.05, 0.05, 0.05) | ✓ |
-| out of bounds | (-1, 0, 0) | exception thrown | exception thrown | ✓ |
-| reset | set values, then reset | all zeros | all zeros | ✓ |
+GitHub Actions runs all of them on every push, with GCC and Clang on Linux, Apple Clang on macOS and MSVC on Windows. a separate job repeats the native tests with address and undefined behaviour sanitizers, which catch memory errors that otherwise go unnoticed.
 
-### 2.2 node network
+## 2. unit tests
 
-| test | input | expected | actual | pass |
-|---|---|---|---|---|
-| 2D square nodes | 2x2 room | 4 nodes, 6 links | 4 nodes, 6 links | ✓ |
-| 3D cube nodes | 2x2x2 room | 8 nodes, 28 links | 8 nodes, 28 links | ✓ |
-| link formula | N=8 -> N*(N-1)/2 | 28 | 28 | ✓ |
-| node positions | cube corners | all at (0 or 2) coords | correct | ✓ |
-| node lookup | get_node(7) | (2, 2, 2) | (2, 2, 2) | ✓ |
-| invalid node | get_node(99) | exception | exception | ✓ |
+each table row is a real test. the names in the source are close to the descriptions here.
 
-### 2.3 scene builder
+### 2.1 voxel grid (`tests/test_voxel_grid.cpp`)
 
-| test | input | expected | actual | pass |
-|---|---|---|---|---|
-| empty scene | no obstacles | 0 occupied voxels | 0 | ✓ |
-| person centre | person at (1,1) | ~32 voxels (at 0.2m) | 32 | ✓ |
-| person dimensions | 0.4x0.3x1.7m | bbox (0.8-1.2, 0.85-1.15, 0-1.7) | correct | ✓ |
-| JSON round-trip | save then load | identical scene | identical | ✓ |
-| overlapping obstacles | two objects, same voxel | max attenuation wins | correct | ✓ |
+| test | expected |
+| --- | --- |
+| 2m room at 0.1m and 0.2m | 8,000 and 1,000 voxels |
+| 1.05m room at 0.15m | 7 voxels a side, not 8 (floating point makes 1.05 / 0.15 slightly more than 7) |
+| rooms that don't divide evenly | round up, so nothing is cut off |
+| flat index -> 3D -> flat index | unchanged, for every voxel |
+| outside the grid, or an impossible grid | exception |
 
-### 2.4 forward model
+### 2.2 nodes and links (`tests/test_node.cpp`)
 
-| test | input | expected | actual | pass |
-|---|---|---|---|---|
-| empty room | no obstacles | all measurements = 0 | all 0 | ✓ |
-| weight matrix size | 8 nodes, 1000 voxels | 28 x 1000 | 28 x 1000 | ✓ |
-| weight matrix sparsity | 28 links | ~2% non-zero | 2% | ✓ |
-| link 0-7 attenuation | person centre | 2.078 dB (hand calc) | 2.078 dB | ✓ |
-| symmetry | link 0-7 = link 7-0 | same attenuation | same | ✓ |
-| noise mean | 1000 samples, 1dB noise | mean ≈ 0 | ≈ 0 | ✓ |
+| test | expected |
+| --- | --- |
+| every pair linked once | N(N-1)/2 links, no duplicates |
+| layouts | cube8: 28 links, ring16: 120, ring24: 276 |
+| links that cross the room | cube8: 4 of 28, ring24: 144 of 276 |
 
-### 2.5 reconstruction
+### 2.3 scenes (`tests/test_scene.cpp`)
 
-| test | input | expected | actual | pass |
-|---|---|---|---|---|
-| empty room | y = 0 | x = 0 everywhere | all 0 | ✓ |
-| back-proj non-negative | any input | no negative values | all >= 0 | ✓ |
-| Tikhonov non-negative | any input | no negative values | all >= 0 | ✓ |
-| peak location | person at centre | peak near (1, 1) | within 0.1m | ✓ |
-| lambda=0 vs lambda=10 | same measurements | smaller lambda -> higher peak | confirmed | ✓ |
+| test | expected |
+| --- | --- |
+| loss on the corner-to-corner link through a person in the centre | 2.078 dB, worked out by hand |
+| overlapping obstacles | the densest one counts |
+| drawing a person onto voxels | the total absorber is preserved at any resolution |
+| a 0.15m wall on 0.2m voxels | still there |
+| save, then load | identical scene |
+| broken scene files | an error that names the file |
 
-## 3. integration test results
+### 2.4 forward model (`tests/test_forward_model.cpp`)
 
-### 3.1 single person centre (clean measurements)
+| test | expected |
+| --- | --- |
+| the worked example in `learning/02-forward-model.md` | 0.707, 1.414, 0.707 |
+| Siddon's algorithm against walking along the ray in tiny steps | same lengths, for random rays |
+| each row of W | adds up to the length of its link |
+| voxel model against exact geometry | the gap closes as voxels shrink |
+| noise | right spread, average of zero |
+| the same seed | the same noise on every platform |
 
-| method | localisation error | MSE | true positives | false positives |
-|---|---|---|---|---|
-| back-projection | 0.025m | 0.620 | 12 | 44 |
-| Tikhonov λ=0.01 | 0.101m | 0.931 | 12 | 44 |
-| Tikhonov λ=0.1 | 0.093m | 0.880 | 12 | 44 |
-| Tikhonov λ=1.0 | 0.061m | 0.691 | 12 | 44 |
-| Tikhonov λ=10.0 | 0.032m | 0.628 | 12 | 44 |
+### 2.5 reconstruction (`tests/test_reconstructor.cpp`)
 
-best localisation: back-projection (0.025m) and Tikhonov λ=10 (0.032m)
+| test | expected |
+| --- | --- |
+| Tikhonov and smooth against their textbook formulas | equal to within rounding |
+| least squares | matches the pseudoinverse |
+| Tikhonov as lambda goes to 0 | approaches least squares |
+| automatic lambda | has the lowest cross-validation score, and rises with noise |
+| no signal | an empty image from every method |
 
-### 3.2 noise sensitivity
+### 2.6 detection (`tests/test_evaluation.cpp`)
 
-| noise (dB) | localisation error | true positives | false positives |
-|---|---|---|---|
-| 0.0 | 0.061m | 12 | 44 |
-| 0.5 | 0.014-0.049m | 12 | 44 |
-| 1.0 | 0.045-0.189m | 6-10 | 24-38 |
-| 2.0 | 0.213-0.430m | 0-4 | 5-26 |
+| test | expected |
+| --- | --- |
+| a perfect image | people located exactly |
+| two people joined by a faint bridge | still two people |
+| empty or very faint images | nobody |
+| pairing targets with people | the best overall pairing, not the first one found |
 
-noise degrades gracefully up to ~1dB, then detection falls off significantly.
+## 3. integration tests
 
-### 3.3 scene comparison
+`tests/test_cli.cpp` runs the program the way a user would: every built-in scene, saved pages and images, the study, bad options and missing files. it includes a person behind a concrete wall, which has to be found.
 
-| scene | localisation error | links affected | notes |
-|---|---|---|---|
-| person centre | 0.061m | 6/28 | best case, many diagonal links cross centre |
-| person corner | 0.659m | few | worst case, corner has minimal link coverage |
-| two people | 0.114m | 3/28 | centroid-based error, both detected |
-| person + wall | 1.972m | many | wall dominates, person masked |
+`tests/test_study.cpp` checks accuracy: with the default setup, at least 93% of 60 random people must be found, with a median error under 0.10m.
 
-## 4. key findings
+## 4. regression test
 
-1. **centre is easy, corners are hard**: the 8-node cube configuration provides excellent coverage of the centre (space diagonals all cross there) but poor coverage of corners. this is a known limitation of the cube geometry.
+"the published results can be reproduced" re-runs the study and compares it with `docs/results.csv`. the tables in the docs are copied out of that file by `tools/update_docs.py`, and `--check` fails if one is out of date. so the numbers in the docs can't quietly stop being true.
 
-2. **Tikhonov is better than back-projection for noisy data**: while back-projection has slightly better localisation in clean conditions, Tikhonov is more robust to noise because the regularisation suppresses noise amplification.
+## 5. browser tests
 
-3. **lambda = 1.0 is a good default**: across all test scenes, lambda = 1.0 provides the best balance between localisation accuracy and noise suppression.
+- the WebAssembly build has to match `tests/golden.json`, the same file that the native tests check
+- solving hundreds of times mustn't leak memory
+- the demo has to work with a mouse and a keyboard, with every layout and method
+- no page may log an error, have a missing file or overflow on a phone
 
-4. **through-wall detection needs more nodes**: the concrete wall (12 dB/m) overwhelms the person's signature (4 dB/m). more nodes or CSI-based measurements would help.
+## 6. results
 
-5. **resolution is limited by link count**: with only 28 links, we can't resolve fine spatial details. the effective resolution is roughly room_size / sqrt(num_links) ≈ 0.38m, which matches the observed performance.
+all tests pass. the accuracy results are in [results.md](results.md).
+
+## 7. what the first round of testing got wrong
+
+version 1 (april 2026) had no automated tests. this document listed checks that had been done by eye, and a few conclusions drawn from them were wrong:
+
+| claim | what was really happening |
+| --- | --- |
+| 0.025m localisation accuracy | the person stood in the exact centre of a symmetric layout, where an unweighted average of the room also gives the right answer. at random positions the same program had a median error of 0.61m, slightly worse than always guessing the middle |
+| a person behind a wall can't be found (1.972m error), because the wall dominates | the wall was thinner than a voxel and fell between voxel centres, so it was never drawn. nothing was detected, and the empty answer was scored as if it were at (0, 0, 0). 1.972m is just the distance from there to the person |
+| two people detected, 0.114m error | the error was measured from the average position of both people, so it says nothing about telling them apart |
+| noise averages to zero | negative readings were clipped to zero, so it didn't |
+
+the lesson is that a test on one convenient scene says very little. every accuracy figure now comes from hundreds of random ones, next to the score for a blind guess.

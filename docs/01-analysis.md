@@ -14,15 +14,19 @@ the idea is borrowed from medical CT scanning. in a CT scan, X-rays pass through
 
 ## 2. literature review
 
-the foundational work in RTI comes from Wilson and Patwari (2010) at the University of Utah. they demonstrated that a network of wireless sensors could image moving objects by measuring signal strength changes across multiple links. their key contribution was formalising the weight matrix model: **y = Wx**, where measurements y are a linear function of the attenuation image x.
+the foundational work in RTI comes from Wilson and Patwari (2010) at the University of Utah. they demonstrated that a network of wireless sensors could image moving objects by measuring signal strength changes across multiple links. their key contribution was formalising the weight matrix model: **y = Wx**, where measurements y are a linear function of the attenuation image x. they also use Tikhonov regularisation, because the inverse problem is heavily underdetermined.
 
-Kaltiokallio et al. (2012) extended this to handle through-wall scenarios, showing that RTI can detect people even when walls partially block the signal. they found that regularisation is essential because the inverse problem is heavily underdetermined.
+Wilson and Patwari (2011) followed it with "See-Through Walls", which tracks people from outside a building. a moving person makes a link's signal vary, and that variance is still visible when a wall sits in the path.
 
-Zhao and Patwari (2013) introduced the concept of using Channel State Information (CSI) instead of basic RSSI measurements, achieving much higher resolution by exploiting the phase information across multiple sub-carriers.
+Agrawal and Patwari (2009) measured how the shadowing on nearby links is correlated, and modelled it with an exponential function of distance. the `smooth` method uses the same kind of model as its prior: voxels near each other are expected to look alike.
 
-Hamilton et al. (2014) explored 3D RTI specifically, demonstrating that vertical links (floor-to-ceiling) are critical for height estimation. their 8-node cube configuration is what i based my sensor layout on.
+Kaltiokallio et al. (2012) ran a system in a real home for months, which shows what a simulation leaves out: furniture moves, and the calibration drifts.
 
-Bocca et al. (2014) addressed the noise problem in RTI, showing that Tikhonov regularisation outperforms simple back-projection in noisy environments, which directly influenced my choice of reconstruction algorithm.
+Zhao and Patwari (2011) worked on the noise problem, separating the signal variation caused by people from the variation that's always there.
+
+Hamilton et al. (2014) tested propagation models for RTI against measurements. the straight line used here is the simplest option. an ellipse around the link matches reality better.
+
+Bocca et al. (2014) tracked several people at once, which needs the image to be split into separate targets instead of averaged into one position.
 
 ## 3. existing solutions
 
@@ -32,7 +36,7 @@ Bocca et al. (2014) addressed the noise problem in RTI, showing that Tikhonov re
 | LIDAR | very accurate, 3D | expensive (£200+), line of sight only |
 | passive infrared (PIR) | cheap, simple | binary only (present/not present), no location |
 | radar | works through walls | expensive, complex signal processing |
-| WiFi RTI | cheap sensors, works through walls, 3D capable | lower resolution, needs calibration |
+| WiFi RTI | cheap sensors, works through some walls, 3D capable | lower resolution, needs calibration, sensitive to reflections |
 
 my project focuses on WiFi RTI because it sits in a unique sweet spot: cheap hardware, through-wall capability, and 3D localisation. the trade-off is resolution, but for detecting people (not identifying them), it's more than sufficient.
 
@@ -40,9 +44,9 @@ my project focuses on WiFi RTI because it sits in a unique sweet spot: cheap har
 
 **home security**: detect intruders without cameras. works in darkness, can cover areas where cameras can't be placed. no privacy concerns since it only detects presence, not identity.
 
-**healthcare/elderly care**: monitor elderly people living alone. detect falls or unusual inactivity without the invasiveness of cameras. the voxel-level resolution is enough to distinguish "person standing" from "person on the floor".
+**healthcare/elderly care**: monitor elderly people living alone. detect falls or unusual inactivity without the invasiveness of cameras. telling "person standing" from "person on the floor" would need good height resolution, which this project hasn't tested.
 
-**search and rescue**: detect people trapped behind rubble or walls after earthquakes. RF signals penetrate materials that cameras and LIDAR can't see through.
+**search and rescue**: detect people trapped behind rubble or walls after earthquakes. RF signals penetrate many materials that cameras and LIDAR can't see through. this would need sensors around the area, so it's a harder case than a room.
 
 **smart buildings**: occupancy sensing for energy management. know which rooms are occupied to optimise heating/lighting without identifying individuals.
 

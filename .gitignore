@@ -1,6 +1,16 @@
 # build output
 build/
+build-*/
 cmake-build-*/
+
+# what the program writes
+results/
+
+# browser tests
+web/node_modules/
+
+# python
+__pycache__/
 
 # IDE files
 .vscode/
@@ -18,7 +28,3 @@ cmake-build-*/
 # OS files
 .DS_Store
 Thumbs.db
-
-# third-party headers (too large for git, documented in README)
-include/Eigen/
-include/json.hpp

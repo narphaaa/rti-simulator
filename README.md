@@ -4,23 +4,35 @@ a C++ simulator for 3D radio tomographic imaging (RTI) - reconstructing images o
 
 think of it like a CT scan, but with WiFi signals instead of X-rays.
 
+**[try the live demo](https://0xnath-rti.vercel.app/demo.html)**: drag people around a room and watch the simulator find them. it's this C++, compiled to WebAssembly.
+
 ## what it does
 
 - simulates a network of wireless sensor nodes placed around a 3D space
 - models how radio signals attenuate when passing through objects (people, walls)
 - reconstructs a 3D voxel image of the environment from signal measurements
-- visualises the reconstruction vs ground truth in terminal, 2D images, and interactive 3D
+- finds the people in that image and scores the answer against the truth
+- visualises the result in the terminal, as 2D images, and in interactive 3D
 
 ## results
 
-| scene | localisation error | method |
-|---|---|---|
-| person in centre | 0.025m | back-projection |
-| person in centre | 0.061m | Tikhonov (lambda=1.0) |
-| two people | 0.114m | Tikhonov (lambda=1.0) |
-| person in corner | 0.659m | Tikhonov (lambda=1.0) |
+one person standing at a random spot in a 2m room, 500 times over, with 0.5dB of noise on every link. "found" means the answer was within 0.25m.
 
-interactive 3D viewer: [0xnath-rti.vercel.app](https://0xnath-rti.vercel.app)
+<!-- results:summary -->
+| sensors and method | found | median error | 90th percentile | false targets |
+| --- | --- | --- | --- | --- |
+| guess the middle of the room | 7% | 0.628m | 0.818m | – |
+| 8 in the corners, tikhonov | 14% | 1.399m | 1.936m | 2.47 |
+| 24 in three rings, tikhonov | 95% | 0.121m | 0.351m | 2.80 |
+| 8 in the corners, smooth | 21% | 0.868m | 1.639m | 1.62 |
+| 24 in three rings, smooth | 99% | 0.075m | 0.144m | 0.06 |
+<!-- /results:summary -->
+
+always guessing the middle of the room is the score to beat, and with eight corner nodes the typical error is worse than that. 24 of their 28 links run along the walls, floor and ceiling, where nobody stands. moving the nodes matters more than changing the maths.
+
+![location error across the floor for both layouts](docs/error-map.svg)
+
+these are simulated, straight-line numbers. real radio also reflects and bends, so expect real hardware to do worse. [docs/results.md](docs/results.md) has noise, crowds, empty rooms and resolution.
 
 ## the maths
 
@@ -34,60 +46,82 @@ solved using Tikhonov regularisation:
 
 ```
 x = (W^T W + lambda * I)^{-1} W^T y
+  = W^T (W W^T + lambda * I)^{-1} y
 ```
 
-weight matrix W is computed using Siddon's ray-voxel intersection algorithm (Medical Physics, 1985).
+both lines give the same answer. the first needs a voxels x voxels matrix, the second only links x links, which is why a new image takes well under a millisecond even at 32,768 voxels. lambda is chosen from the data by cross-validation.
+
+the `smooth` method goes one step further and assumes that nearby voxels look alike, because people are bigger than voxels.
+
+weight matrix W is computed using Siddon's ray-voxel intersection algorithm (Medical Physics, 1985). the derivations are in [docs/math-appendix.md](docs/math-appendix.md).
 
 ## building
 
-requires CMake 3.16+ and a C++17 compiler.
+requires CMake 3.24+, a C++17 compiler and git. the libraries are downloaded automatically the first time.
 
 ```bash
-# download dependencies (header-only)
-./setup.sh
+git clone https://github.com/narphaaa/rti-simulator
+cd rti-simulator
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
 
-# build
-mkdir build && cd build
-cmake ..
-make
-
-# run
-./rti-simulator
+./build/rti-simulator                                      # every built-in scene
+./build/rti-simulator run --scene two_people --out results # one scene, with a 3D page
+./build/rti-simulator help                                 # everything else
 ```
+
+on Windows with Visual Studio, build with `cmake --build build --config Release` and the program is in `build\Release`.
+
+## testing
+
+```bash
+ctest --test-dir build --output-on-failure           # add -C Release with Visual Studio
+ctest --test-dir build --output-on-failure -LE slow  # skip the 10 second one
+```
+
+the browser build and the website have their own tests, described in [web/README.md](web/README.md). every push runs all of it on Linux, macOS and Windows.
 
 ## dependencies
 
-all header-only (downloaded by setup.sh):
 - [Eigen](https://eigen.tuxfamily.org/) - linear algebra (matrices, solvers)
 - [nlohmann/json](https://github.com/nlohmann/json) - scene configuration files
+- [Catch2](https://github.com/catchorg/Catch2) - tests only
 
 ## project structure
 
 ```
 src/
   voxel_grid.cpp/h    - 3D voxel grid representation
-  node.cpp/h          - sensor nodes and radio links
-  scene.cpp/h         - test scene builder with JSON I/O
+  node.cpp/h          - sensor nodes, radio links and layouts
+  scene.cpp/h         - what's in the room, and exact path loss through it
+  scene_json.cpp      - loading and saving scenes
+  random.h            - random numbers that match on every platform
   forward_model.cpp/h - signal propagation (Siddon's algorithm)
-  reconstructor.cpp/h - inverse problem solver (Tikhonov, back-projection)
+  reconstructor.cpp/h - inverse problem solver (four methods)
+  evaluation.cpp/h    - finding people and scoring the answer
+  study.cpp/h         - accuracy over hundreds of random scenes
   visualiser.cpp/h    - ASCII, PPM image, and 3D HTML output
-  main.cpp            - simulation pipeline
+  cli.cpp/h, main.cpp - the command line program
+
+tests/                - unit, integration and regression tests
+web/                  - WebAssembly bindings and browser tests
+viewer/               - the website, including the live demo
+scenes/               - JSON scene configuration files
+tools/                - copies measured results into the docs
 
 docs/
-  01-analysis.md      - problem definition, research, requirements
-  02-design.md        - architecture, algorithms, class design
+  results.md            - every measured number, and how to reproduce it
+  01-analysis.md        - problem definition, research, requirements
+  02-design.md          - architecture, algorithms, class design
   03-development-log.md - iterative build diary
-  04-testing.md       - test plans and results
-  05-evaluation.md    - requirements check, performance, reflection
-  references.md       - papers, books, resources
-  math-appendix.md    - full mathematical derivations
+  04-testing.md         - test plans and results
+  05-evaluation.md      - requirements check, performance, reflection
+  math-appendix.md      - full mathematical derivations
+  references.md         - papers, books, resources
 
-scenes/               - JSON scene configuration files
+learning/             - the maths from A-level upwards
+portfolio/            - write-ups of each part
 ```
-
-## documentation
-
-full NEA-style documentation is in [`docs/`](docs/).
 
 ## author
 

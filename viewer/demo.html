@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Drag people around a room and watch a C++ radio tomography simulator find them, live in the browser.">
+<title>rti · live demo</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#127760;</text></svg>">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Instrument+Sans:wght@400;500&family=JetBrains+Mono&display=swap');
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --cream: #F3F1EA;
+    --ink: #111010;
+    --muted: #8A8680;
+    --border: rgba(17,16,16,0.08);
+    --topbar-bg: rgba(243,241,234,0.85);
+    --social-bg: rgba(243,241,234,0.6);
+    --social-bg-hover: rgba(243,241,234,1);
+    --social-border-hover: rgba(17,16,16,0.15);
+  }
+  #room { position: fixed; inset: 0; }
+  #room canvas { display: block; touch-action: none; }
+  body {
+    background: var(--cream);
+    overflow: hidden;
+    font-family: 'Instrument Sans', -apple-system, Helvetica, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.75rem;
+    z-index: 20;
+    border-bottom: 1px solid var(--border);
+    background: var(--topbar-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .topbar-brand {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .topbar-link {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.6rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--social-bg);
+    transition: color 0.3s ease, border-color 0.3s ease, background 0.3s ease;
+  }
+  .topbar-link:hover {
+    color: var(--ink);
+    border-color: var(--social-border-hover);
+    background: var(--social-bg-hover);
+  }
+  #info {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 1.75rem;
+    z-index: 15;
+    max-width: 480px;
+  }
+  #info h1 {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 0.95rem;
+    font-weight: 500;
+    font-style: italic;
+    color: var(--ink);
+    letter-spacing: -0.005em;
+    margin-bottom: 0.3rem;
+  }
+  #info .caption {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .timestamp {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.75rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--muted);
+    opacity: 0.35;
+    letter-spacing: 0.1em;
+    z-index: 15;
+  }
+  #room:focus-visible { outline: 2px solid #4488ff; outline-offset: -2px; }
+  #room .message {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    text-align: center;
+    font-size: 0.85rem;
+    line-height: 1.8;
+    color: var(--muted);
+  }
+  body[data-ready] #room .message { display: none; }
+  .controls {
+    position: fixed;
+    top: 5rem;
+    right: 1.75rem;
+    z-index: 15;
+    width: 236px;
+    padding: 1.25rem;
+    display: grid;
+    gap: 0.9rem;
+    background: rgba(255,255,255,0.5);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .controls label, .controls .field { display: grid; gap: 0.35rem; }
+  .controls .name, .controls dt {
+    font-size: 0.6rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+    color: #6b6761;
+  }
+  .controls .row { display: flex; justify-content: space-between; align-items: center; }
+  .controls output, .controls dd, .controls select, .controls button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink);
+  }
+  .controls select, .controls button {
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--social-bg);
+    cursor: pointer;
+    transition: border-color 0.3s ease, background 0.3s ease;
+  }
+  .controls select { width: 100%; padding: 0 0.5rem; }
+  .controls button { width: 2rem; }
+  .controls select:hover, .controls button:hover:enabled {
+    border-color: var(--social-border-hover);
+    background: var(--social-bg-hover);
+  }
+  .controls button:disabled { opacity: 0.35; cursor: default; }
+  .controls .stepper { display: flex; align-items: center; gap: 0.75rem; }
+  .controls input { accent-color: #4488ff; }
+  .controls input[type=range] { width: 100%; }
+  .controls .toggle { display: flex; align-items: center; gap: 0.5rem; }
+  .controls dl { display: grid; gap: 0.4rem; padding-top: 0.9rem; border-top: 1px solid var(--border); }
+  .controls dl div { display: flex; justify-content: space-between; align-items: baseline; }
+  @media (max-width: 640px) {
+    .topbar { padding: 0.85rem 1rem; }
+    #info { left: 1rem; bottom: 1rem; max-width: calc(100% - 2rem); }
+    .timestamp { display: none; }
+    #room { bottom: 46dvh; }
+    #info { bottom: calc(46dvh + 0.75rem); }
+    .controls { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46dvh; overflow: auto; border-radius: 12px 12px 0 0; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+</head>
+<body id="demo">
+<div id="room" data-demo="stage" tabindex="0" role="application"
+     aria-label="3D view of the room. arrow keys move the selected person, enter selects the next one.">
+  <p class="message">loading the simulator</p>
+</div>
+<nav class="topbar">
+  <a href="./" class="topbar-brand">nathan pang</a>
+  <a href="./" class="topbar-link">← all views</a>
+</nav>
+<div class="controls">
+  <div class="row" role="group" aria-labelledby="people-label">
+    <span class="name" id="people-label">people</span>
+    <span class="stepper">
+      <button type="button" data-demo="fewer" aria-label="remove a person">−</button>
+      <output data-demo="count" aria-live="polite">2</output>
+      <button type="button" data-demo="more" aria-label="add a person">+</button>
+    </span>
+  </div>
+  <label><span class="name">sensors</span>
+    <select data-demo="layout">
+      <option value="0">8 in the corners</option>
+      <option value="1">16 in two rings</option>
+      <option value="2" selected>24 in three rings</option>
+    </select>
+  </label>
+  <label><span class="name">method</span>
+    <select data-demo="method">
+      <option value="3" selected>smooth</option>
+      <option value="2">tikhonov</option>
+      <option value="1">least squares</option>
+      <option value="0">back-projection</option>
+    </select>
+  </label>
+  <label>
+    <span class="row"><span class="name">noise</span><output data-demo="noise-value">0.5dB</output></span>
+    <input type="range" data-demo="noise" min="0" max="3" step="0.1" value="0.5">
+  </label>
+  <label class="toggle"><input type="checkbox" data-demo="running" checked> <span class="name">keep measuring</span></label>
+  <dl>
+    <div><dt>found</dt><dd data-demo="found">–</dd></div>
+    <div><dt>average error</dt><dd data-demo="error">–</dd></div>
+    <div><dt>false targets</dt><dd data-demo="extra">–</dd></div>
+    <div><dt>radio links</dt><dd data-demo="links">–</dd></div>
+    <div><dt>lambda</dt><dd data-demo="lambda">–</dd></div>
+    <div><dt>solve time</dt><dd data-demo="time">–</dd></div>
+  </dl>
+</div>
+<div id="info">
+  <h1>live demo · find the people</h1>
+  <div class="caption">drag a person · scroll · orbit</div>
+</div>
+<div class="timestamp" id="ts"></div>
+
+<script type="module">
+  const root = document.getElementById('demo');
+  try {
+    const { startDemo } = await import('./js/live.js');
+    await startDemo(root);
+  } catch (error) {
+    console.error(error);
+    root.querySelector('.message').textContent =
+      "the live demo needs WebGL and WebAssembly, and one of them isn't available here.";
+  }
+</script>
+<script>
+  (function(){
+    const ts = document.getElementById('ts');
+    if (!ts) return;
+    function tick() {
+      const d = new Date();
+      ts.textContent = d.toISOString().slice(0, 19).replace('T',' ') + ' UTC';
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>
+</body>
+</html>

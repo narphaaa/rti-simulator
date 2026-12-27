@@ -5,50 +5,62 @@
 1. **Wilson, J. and Patwari, N.** (2010) "Radio Tomographic Imaging with Wireless Networks", *IEEE Transactions on Mobile Computing*, 9(5), pp. 621-632. doi: 10.1109/TMC.2009.174
    - foundational RTI paper, introduces the weight matrix model y = Wx
 
-2. **Kaltiokallio, O., Bocca, M. and Patwari, N.** (2012) "Follow @grandma: Measuring and Lacating Targets Using an RF Sensor Network", *IEEE International Conference on Pervasive Computing and Communications*
-   - through-wall RTI, regularisation techniques
+2. **Wilson, J. and Patwari, N.** (2011) "See-Through Walls: Motion Tracking Using Variance-Based Radio Tomography Networks", *IEEE Transactions on Mobile Computing*, 10(5), pp. 612-621
+   - tracking people through walls from signal variance
 
-3. **Zhao, Y. and Patwari, N.** (2013) "Noise Reduction for Variance-Based Device-Free Localization and Tracking", *IEEE Conference on Sensor, Mesh and Ad Hoc Communications and Networks*
-   - CSI-based improvements to RTI resolution
+3. **Kaltiokallio, O., Bocca, M. and Patwari, N.** (2012) "Follow @grandma: Long-term device-free localization for residential monitoring", *37th IEEE Conference on Local Computer Networks Workshops*, pp. 991-998. doi: 10.1109/LCNW.2012.6424092
+   - a long deployment in a real home
 
-4. **Hamilton, B.R., Ma, X., Zhao, Q. and Xu, J.** (2014) "ACES: Adaptive Cluster-based Estimation for Radio Tomographic Imaging", *IEEE Transactions on Signal Processing*
-   - 3D RTI with vertical links, 8-node cube configuration
+4. **Zhao, Y. and Patwari, N.** (2011) "Noise Reduction for Variance-Based Device-Free Localization and Tracking", *8th IEEE Conference on Sensor, Mesh and Ad Hoc Communications and Networks*, pp. 179-187. doi: 10.1109/SAHCN.2011.5984895
+   - separating the effect of people from background noise
 
-5. **Bocca, M., Kaltiokallio, O., Patwari, N. and Viani, S.** (2014) "Multiple Target Tracking with RF Sensor Networks", *IEEE Transactions on Mobile Computing*
-   - noise handling, Tikhonov regularisation in RTI
+5. **Hamilton, B.R., Ma, X., Baxley, R.J. and Matechik, S.M.** (2014) "Propagation Modeling for Radio Frequency Tomography in Wireless Networks", *IEEE Journal of Selected Topics in Signal Processing*, 8(1), pp. 55-65. doi: 10.1109/JSTSP.2013.2287471
+   - comparing propagation models against measurements
 
-6. **Siddon, R.L.** (1985) "Fast calculation of the exact radiological path for a three-dimensional CT array", *Medical Physics*, 12(2), pp. 252-255
+6. **Bocca, M., Kaltiokallio, O., Patwari, N. and Venkatasubramanian, S.** (2014) "Multiple Target Tracking with RF Sensor Networks", *IEEE Transactions on Mobile Computing*, 13(8), pp. 1787-1800. doi: 10.1109/TMC.2013.92
+   - finding and following several people at once
+
+7. **Agrawal, P. and Patwari, N.** (2009) "Correlated Link Shadow Fading in Multi-Hop Wireless Networks", *IEEE Transactions on Wireless Communications*, 8(8), pp. 4024-4036. doi: 10.1109/TWC.2009.071293
+   - the exponential correlation behind the smooth prior
+
+8. **Golub, G.H., Heath, M. and Wahba, G.** (1979) "Generalized Cross-Validation as a Method for Choosing a Good Ridge Parameter", *Technometrics*, 21(2), pp. 215-223
+   - how lambda is chosen
+
+9. **Siddon, R.L.** (1985) "Fast calculation of the exact radiological path for a three-dimensional CT array", *Medical Physics*, 12(2), pp. 252-255. doi: 10.1118/1.595715
    - the ray-voxel intersection algorithm used in the forward model
 
 ## books
 
-7. **Strang, G.** (2016) *Introduction to Linear Algebra*, 5th edition, Wellesley-Cambridge Press
+10. **Strang, G.** (2016) *Introduction to Linear Algebra*, 5th edition, Wellesley-Cambridge Press
    - matrix operations, least squares, pseudoinverse, SVD
 
-8. **Feynman, R.** (1963) *Six Easy Pieces*, Basic Books
+11. **Feynman, R.** (1963) *Six Easy Pieces*, Basic Books
    - electromagnetic wave behaviour, interference, attenuation
 
-9. **Gleick, J.** (2011) *The Information: A History, a Theory, a Flood*, Fourth Estate
+12. **Gleick, J.** (2011) *The Information: A History, a Theory, a Flood*, Fourth Estate
    - Shannon's information theory, signal-to-noise, channel capacity
+
+13. **Hansen, P.C.** (2010) *Discrete Inverse Problems: Insight and Algorithms*, SIAM
+   - regularisation, cross-validation, the inverse crime
 
 ## technical resources
 
-10. **Eigen Library** (2024) https://eigen.tuxfamily.org/
-    - C++ linear algebra: dense/sparse matrices, LDLT decomposition
+14. **Eigen Library** (2024) https://eigen.tuxfamily.org/
+    - C++ linear algebra: dense/sparse matrices, eigenvalue decomposition
 
-11. **nlohmann/json** (2024) https://github.com/nlohmann/json
-    - single-header JSON parser for C++
+15. **nlohmann/json** (2024) https://github.com/nlohmann/json
+    - JSON parser for C++
 
-12. **ESP-CSI Toolkit** (2024) https://github.com/espressif/esp-csi
+16. **ESP-CSI Toolkit** (2024) https://github.com/espressif/esp-csi
     - channel state information extraction for ESP32-S3
 
-13. **Three.js** (2024) https://threejs.org/
+17. **Three.js** (2024) https://threejs.org/
     - JavaScript 3D library used for the interactive visualisation
 
 ## online resources
 
-14. **3Blue1Brown** (2016) "Essence of Linear Algebra" series, YouTube
+18. **3Blue1Brown** (2016) "Essence of Linear Algebra" series, YouTube
     - visual explanations of matrix operations, eigenvectors, linear transformations
 
-15. **learncpp.com** (2024) https://www.learncpp.com/
+19. **learncpp.com** (2024) https://www.learncpp.com/
     - C++ fundamentals reference

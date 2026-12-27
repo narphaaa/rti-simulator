@@ -1,0 +1,81 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux gcc, os: ubuntu-latest, cxx: g++ }
+          - { name: linux clang, os: ubuntu-latest, cxx: clang++ }
+          - { name: macos, os: macos-latest, cxx: clang++ }
+          - { name: windows, os: windows-latest, cxx: cl }
+    steps:
+      - uses: actions/checkout@v7
+      - name: configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=${{ matrix.cxx }} -DRTI_WARNINGS_AS_ERRORS=ON
+      - name: build
+        run: cmake --build build --config Release --parallel 4
+      - name: test
+        run: ctest --test-dir build -C Release --output-on-failure --parallel 4
+
+  sanitizers:
+    name: sanitizers
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_COMPILER=clang++ -DRTI_SANITIZE=ON
+      - run: cmake --build build --parallel 4
+      # the slow test repeats the same code hundreds of times, which the
+      # other jobs already do at full speed
+      - run: ctest --test-dir build --output-on-failure --parallel 4 -LE slow
+
+  web:
+    name: website and webassembly
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - name: test the committed website
+        run: npm test
+        working-directory: web
+      - uses: mymindstorm/setup-emsdk@v16
+        with:
+          version: 6.0.9
+      - name: rebuild the webassembly
+        run: |
+          emcmake cmake -S . -B build-web -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-web --parallel 4
+          cp build-web/rti.mjs build-web/rti.wasm viewer/wasm/
+      - name: test the fresh build
+        run: npm run test:simulator
+        working-directory: web
+
+  docs:
+    name: docs match the results
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/update_docs.py --check
