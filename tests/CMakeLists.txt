@@ -14,10 +14,13 @@ add_executable(rti-tests
     test_forward_model.cpp
     test_node.cpp
     test_reconstructor.cpp
+    test_recording.cpp
     test_scene.cpp
     test_study.cpp
+    test_tracker.cpp
     test_visualiser.cpp
     test_voxel_grid.cpp
+    test_walk.cpp
 )
 target_link_libraries(rti-tests PRIVATE rti nlohmann_json::nlohmann_json Catch2::Catch2WithMain rti-flags)
 target_compile_definitions(rti-tests PRIVATE PROJECT_DIR="${PROJECT_SOURCE_DIR}")

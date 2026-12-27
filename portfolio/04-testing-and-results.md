@@ -72,15 +72,30 @@ two things changed:
 
 the person is now found, 7cm from where they really are. a real wall would still make things harder, by weakening the signal and adding reflections. neither is modelled here.
 
+## then, a real house
+
+all of the above is simulated. so i also ran the solver on recordings that the University of Utah made with 10 real radios in a basement, while someone walked a known route.
+
+| method | median error |
+| --- | --- |
+| guess the middle of the house | 2.51m |
+| the example program published with the data | 1.01m |
+| my solver, one image at a time | 0.83m |
+| my solver, with a tracker | 0.62m |
+
+the settings were chosen on one walk and these numbers are from another, so i wasn't marking my own homework.
+
+the tracker is a Bayes filter. reflections make false bright patches, but a patch on the other side of the house half a second later can't be the same person. it still trails about 2 seconds behind, and it can't tell when nobody is home.
+
 ## keeping it true
 
-- over 80 automated tests, run on Linux, macOS and Windows for every change
+- over 110 automated tests, run on Linux, macOS and Windows for every change
 - the solver is compared with the textbook formula, and Siddon's algorithm with walking along the ray in small steps
 - one test re-runs the whole study, and fails if the published table no longer matches
 - the tables in the docs are generated from the study's output
 - the live demo's WebAssembly has to give the same answers as the native program
 
-## the future bottleneck: multipath fading
+## the bottleneck: multipath fading
 
 the simulator works for the linear, line-of-sight, isotropic-noise model. in physical reality, 2.4GHz signals bounce off the floor, ceiling, walls and metal objects. the receiving ESP32 actually measures the constructive-and-destructive interference of dozens of reflected rays, not just the direct path.
 
@@ -88,8 +103,8 @@ if a person stands just outside the direct line of sight between two nodes, thei
 
 the current linear matrix $\mathbf{Wx} = \mathbf{y}$ cannot model this. the real fixes, in order of increasing effort:
 
-1. **channel hopping.** measure RSSI across all 13 Wi-Fi channels rapidly and average, smoothing the severe multipath nulls into something more gaussian.
+1. **channel hopping.** measure RSSI across all 13 Wi-Fi channels rapidly and average, smoothing the severe multipath nulls into something more gaussian. the real recordings do this with 8 channels, and i average the strongest half of the readings.
 2. **Fresnel zone weighting.** replace Siddon's 1D ray tracing with an ellipsoidal influence region, making $W_{ij}$ a function of how close voxel $j$ is to the major axis of link $i$, not just whether the line hits it.
 3. **UWB radios.** switch the physical nodes from ESP32 Wi-Fi to Ultra-Wideband transceivers. UWB's nanosecond pulses let the receiver pick out the first-arriving direct ray, which makes the linear forward model much closer to the truth.
 
-so the numbers above are a best case. they show that the maths works when the physics is simple, and that's the part that had to be right before adding hardware. if that makes sense.
+so the simulated numbers above are a best case, and 0.62m is what's left in a real house. they show that the maths works when the physics is simple, and that's the part that had to be right before adding hardware. if that makes sense.

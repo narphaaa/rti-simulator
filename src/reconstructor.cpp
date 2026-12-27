@@ -166,6 +166,13 @@ double Reconstructor::choose_lambda(Method method, const Eigen::VectorXd& measur
     throw std::invalid_argument(to_string(method) + " doesn't use lambda");
 }
 
+// the eigenvalues add up to the diagonal of W C W^T, one entry per link
+double Reconstructor::average_strength(Method method) const {
+    if (method == Method::tikhonov) return plain_.values.mean();
+    if (method == Method::smooth) return smooth_.values.mean();
+    throw std::invalid_argument(to_string(method) + " doesn't use lambda");
+}
+
 Eigen::VectorXd Reconstructor::reconstruct(Method method, const Eigen::VectorXd& measurements,
                                            double lambda) const {
     check(measurements);

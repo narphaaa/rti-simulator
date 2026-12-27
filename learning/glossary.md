@@ -85,6 +85,7 @@ when you come back to this project in six months (or in an interview, under pres
 | Tikhonov Solve | computes $\hat{\mathbf{x}} = \mathbf{W}^T(\mathbf{W}\mathbf{W}^T + \lambda\mathbf{I})^{-1}\mathbf{y}$. | `Reconstructor::tikhonov()` |
 | Smooth Solve | the same with $\mathbf{C}$: $\hat{\mathbf{x}} = \mathbf{C}\mathbf{W}^T(\mathbf{W}\mathbf{C}\mathbf{W}^T + \lambda\mathbf{I})^{-1}\mathbf{y}$. | `Reconstructor::smooth()` |
 | Peak Finding | takes the highest point of the floor map, rules out everything within 0.5m, and repeats. | `find_targets()` |
+| Bayes Filter | keeps a probability for every square of the floor. blurs it as time passes, then multiplies by what the new image says. | `Tracker` |
 | Matching | pairs targets with real people so that the total distance is smallest. | `match_targets()` |
 
 ---
@@ -102,6 +103,9 @@ when you come back to this project in six months (or in an interview, under pres
 | `Reconstructor` | `reconstructor.h/.cpp` | the four reconstruction methods and automatic $\lambda$. |
 | `find_targets`, `match_targets` | `evaluation.h/.cpp` | turns an image into positions, and scores them. |
 | `run_study` | `study.h/.cpp` | accuracy over hundreds of random scenes. |
+| `Recording`, `Route` | `recording.h/.cpp` | measurements from real radios, and where the person really was. |
+| `Tracker` | `tracker.h/.cpp` | follows one person from image to image. |
+| `follow` | `walk.h/.cpp` | the real house: raw readings in, positions out. |
 | `Visualiser` | `visualiser.h/.cpp` | writes ASCII slices, PPM images, and self-contained Three.js HTML. |
 
 ---

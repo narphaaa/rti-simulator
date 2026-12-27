@@ -10,6 +10,7 @@
 #include "scene.h"
 #include "study.h"
 #include "visualiser.h"
+#include "walk.h"
 
 #include <Eigen/Cholesky>
 
@@ -21,6 +22,7 @@
 #include <iomanip>
 #include <map>
 #include <ostream>
+#include <sstream>
 #include <stdexcept>
 
 namespace {
@@ -32,6 +34,7 @@ usage: rti-simulator [command] [options]
 commands:
   demo     run every built-in scene and show what was found (the default)
   run      simulate and reconstruct one scene
+  walk     follow a real person around a real house, from recorded data
   study    measure accuracy over hundreds of random scenes
   bench    time the solver against the textbook formula
   help     show this message
@@ -45,6 +48,10 @@ options for demo and run:
   --voxel METRES      voxel size                        [0.1]
   --seed N            random seed                       [1]
   --out DIR           also write a 3D page and an image here (run only)
+
+options for walk:
+  --data DIR          the recordings                    [viewer/data/basement]
+  --csv FILE          also write the results here
 
 options for study:
   --trials N          scenes per configuration          [500]
@@ -260,6 +267,44 @@ int study(const Options& options, std::ostream& out) {
     return 0;
 }
 
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    std::ostringstream text;
+    text << file.rdbuf();
+    if (!file) throw std::runtime_error("could not read " + path.string());
+    return text.str();
+}
+
+int walk(const Options& options, std::ostream& out) {
+    const std::filesystem::path folder = options.text("--data", "viewer/data/basement");
+    const std::string sensors = read_file(folder / "sensor_coords_basement_m.txt");
+    const std::string spots = read_file(folder / "pivot_coords_basement_m.txt");
+
+    out << "one person walking around a basement, seen by 10 real radios.\n"
+           "the settings were chosen on walk 1, so walk 2 is the fair test.\n\n"
+           "  walk   method              median error   90th percentile   within 1m\n";
+    std::vector<WalkResult> results;
+    for (int number : {1, 2}) {
+        const std::string n = std::to_string(number);
+        const auto recording = parse_recording(
+            sensors, read_file(folder / ("basement_listenx_out_" + n + ".txt")));
+        const auto route = parse_route(spots, read_file(folder / ("path_basement_" + n + "_f.txt")));
+        for (const auto& r : study_walk(number, recording, route)) {
+            out << std::fixed << std::setprecision(2) << std::setw(6) << r.walk << "   "
+                << std::left << std::setw(18) << r.method << std::right
+                << std::setw(13) << r.median_error << 'm' << std::setw(17) << r.p90_error << 'm'
+                << std::setprecision(0) << std::setw(11) << r.within_1m << "%\n";
+            results.push_back(r);
+        }
+    }
+    const std::string csv = options.text("--csv", "");
+    if (!csv.empty()) {
+        write_csv_file(csv, results);
+        out << "\nwrote " << csv << '\n';
+    }
+    return 0;
+}
+
 // ============================================================================
 // bench - the same tikhonov answer computed both ways
 // ============================================================================
@@ -336,6 +381,7 @@ int run_cli(const std::vector<std::string>& arguments, std::ostream& out, std::o
             return run(Options(rest, allowed), out);
         }
         if (command == "study") return study(Options(rest, {"--trials", "--csv", "--map"}), out);
+        if (command == "walk") return walk(Options(rest, {"--data", "--csv"}), out);
         if (command == "bench") return bench(Options(rest, {"--voxel"}), out);
         throw UsageError("unknown command '" + command + "'");
     } catch (const UsageError& e) {

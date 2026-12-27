@@ -10,9 +10,11 @@
 #include "forward_model.h"
 #include "reconstructor.h"
 #include "scene.h"
+#include "walk.h"
 
 #include <emscripten/emscripten.h>
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -30,6 +32,12 @@ struct Session {
 std::unique_ptr<Session> session;
 std::vector<double> image, measurements, targets, nodes;
 double lambda_used = 0.0;
+
+// a whole recorded walk, worked out in one go so the page can jump around in it
+struct Walk {
+    std::vector<double> times, truth, brightest, tracked, changes, images;
+};
+Walk walk;
 
 } // namespace
 
@@ -85,5 +93,39 @@ EMSCRIPTEN_KEEPALIVE int rti_link_count() {
     return session ? static_cast<int>(session->network.num_links()) : 0;
 }
 EMSCRIPTEN_KEEPALIVE double rti_lambda() { return lambda_used; }
+
+// ---- the recorded walks. see src/walk.h ----
+
+// takes the text of the four files that describe a walk and returns how many
+// scans there are. everything below holds one entry per scan.
+EMSCRIPTEN_KEEPALIVE int rti_walk_load(const char* sensors, const char* scans,
+                                       const char* spots, const char* order) {
+    const Recording recording = parse_recording(sensors, scans);
+    const Route route = parse_route(spots, order);
+    walk = {};
+    walk.times = recording.times;
+    for (double time : recording.times) {
+        const double nowhere = std::numeric_limits<double>::quiet_NaN();
+        const Position p = route.at(time).value_or(Position{nowhere, nowhere});
+        walk.truth.insert(walk.truth.end(), {p.x, p.y});
+    }
+    for (const auto& step : follow(recording)) {
+        walk.brightest.insert(walk.brightest.end(), {step.brightest.x, step.brightest.y});
+        walk.tracked.insert(walk.tracked.end(), {step.tracked.x, step.tracked.y});
+        walk.changes.insert(walk.changes.end(), step.changes.begin(), step.changes.end());
+        walk.images.insert(walk.images.end(), step.image.begin(), step.image.end());
+    }
+    return recording.num_scans();
+}
+
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_times() { return walk.times.data(); }
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_truth() { return walk.truth.data(); }
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_brightest() { return walk.brightest.data(); }
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_tracked() { return walk.tracked.data(); }
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_changes() { return walk.changes.data(); }
+EMSCRIPTEN_KEEPALIVE const double* rti_walk_images() { return walk.images.data(); }
+EMSCRIPTEN_KEEPALIVE int rti_walk_squares_x() { return walk_grid().get_nx(); }
+EMSCRIPTEN_KEEPALIVE int rti_walk_squares_y() { return walk_grid().get_ny(); }
+EMSCRIPTEN_KEEPALIVE double rti_walk_square_size() { return walk_grid().get_voxel_size(); }
 
 } // extern "C"

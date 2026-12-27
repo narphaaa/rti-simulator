@@ -199,7 +199,39 @@ score(lambda) = mean((r_i z_i)^2) / mean(r_i)^2
 
 the lambda with the lowest score wins, out of 71 values spread over 7 powers of ten. it doesn't need to know the noise level.
 
-## 4. evaluation metrics
+## 4. tracking
+
+a Bayes filter keeps p(s), the probability that the person is in square s. it starts equal everywhere.
+
+### predict
+
+in t seconds, someone walking at speed v gets about vt metres away. so every square shares its probability with the others, by a gaussian with a standard deviation of vt:
+
+```
+p'(s) = sum over r of  p(r) * g(|s - r|) / sum over q of g(|q - r|)
+
+g(d) = exp(-d^2 / (2 (vt)^2))
+```
+
+the division makes each square give away exactly what it had, so the total is still 1. because `exp(-(dx^2 + dy^2)) = exp(-dx^2) * exp(-dy^2)`, the blur can be done along x and then along y.
+
+### update
+
+Bayes' theorem: multiply by how likely the image is if the person is in s, then divide by the total.
+
+```
+p(s) = p'(s) * L(s) / sum over q of p'(q) * L(q)
+
+L(s) = exp(k * (m(s) / max(m) - 1))
+```
+
+m is the floor map. the brightest square gets L = 1 and an empty one gets exp(-k). with k = 2 that's a factor of about 7 per image. this L is a choice that works, not something derived from the physics. a larger k would react faster but believe more reflections.
+
+### answer
+
+the average position: `sum of p(s) * s`. for walking the constants are v = 1 m/s and k = 2.
+
+## 5. evaluation metrics
 
 ### finding people
 
@@ -227,7 +259,7 @@ how closely two images agree, voxel by voxel, whatever their scale. 1 is identic
 correlation = cov(x_hat, x_true) / (std(x_hat) * std(x_true))
 ```
 
-## 5. physical constants
+## 6. physical constants
 
 | material | attenuation at 2.4GHz (dB/m) |
 |---|---|

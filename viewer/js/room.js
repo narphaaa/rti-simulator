@@ -68,9 +68,19 @@ function makeLabel(text) {
 export class RoomView {
   // room: [x, y, z] in metres.
   // labels: one per room drawn side by side. '' for no label.
-  constructor(container, { room, labels = [''] }) {
+  // tile: distance between the lines on the floor, in metres.
+  // scale: how much to enlarge the markers. a sensor drawn for a 2m room is
+  // hard to see in a whole house.
+  // loudest: the change in dB that turns a link fully blue.
+  // surface: height to draw rings and trails at, in metres. raise it to keep
+  // them on top of a flat layer of voxels.
+  constructor(container, { room, labels = [''], tile = 0.2, scale = 1, loudest = 1.6, surface = 0 }) {
     this.container = container;
     this.room = room;
+    this.tile = tile;
+    this.scale = scale;
+    this.loudest = loudest;
+    this.surface = surface;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(PAPER);
     this.camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
@@ -110,8 +120,8 @@ export class RoomView {
     group.add(box);
 
     const floor = [];
-    for (let x = 0; x <= rx + 1e-6; x += 0.2) floor.push(toWorld(x, 0, 0), toWorld(x, ry, 0));
-    for (let y = 0; y <= ry + 1e-6; y += 0.2) floor.push(toWorld(0, y, 0), toWorld(rx, y, 0));
+    for (let x = 0; x <= rx + 1e-6; x += this.tile) floor.push(toWorld(x, 0, 0), toWorld(x, ry, 0));
+    for (let y = 0; y <= ry + 1e-6; y += this.tile) floor.push(toWorld(0, y, 0), toWorld(rx, y, 0));
     group.add(new THREE.LineSegments(
       new THREE.BufferGeometry().setFromPoints(floor), new THREE.LineBasicMaterial({ color: 0x1a1a1a }),
     ));
@@ -125,7 +135,7 @@ export class RoomView {
     }
 
     const layer = () => { const g = new THREE.Group(); group.add(g); return g; };
-    return { group, voxels: null, nodes: layer(), links: null, people: layer(), targets: layer() };
+    return { group, voxels: null, nodes: layer(), links: null, people: layer(), targets: layer(), trails: layer() };
   }
 
   #clear(group) {
@@ -140,7 +150,7 @@ export class RoomView {
     for (const panel of this.panels) {
       this.#clear(panel.nodes);
       const spheres = new THREE.InstancedMesh(
-        new THREE.SphereGeometry(0.05, 16, 16),
+        new THREE.SphereGeometry(0.05 * this.scale, 16, 16),
         new THREE.MeshPhongMaterial({ color: NODE, emissive: 0x224488 }),
         nodes.length,
       );
@@ -172,7 +182,7 @@ export class RoomView {
     for (const panel of this.panels) {
       const colours = panel.links.geometry.attributes.color;
       for (let link = 0; link < links; link++) {
-        const level = losses ? Math.min(1, Math.max(0, losses[link] / 1.6)) : 0;
+        const level = losses ? Math.min(1, Math.max(0, losses[link] / this.loudest)) : 0;
         mixed.lerpColors(ink, blue, level);
         for (const end of [2 * link, 2 * link + 1]) {
           colours.setXYZW(end, mixed.r, mixed.g, mixed.b, quiet + 0.6 * level * level);
@@ -263,12 +273,30 @@ export class RoomView {
     this.#clear(layer);
     for (const [x, y] of targets) {
       const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.25, 0.28, 48),
+        new THREE.RingGeometry(0.25 * this.scale, 0.28 * this.scale, 48),
         new THREE.MeshBasicMaterial({ color: NODE, side: THREE.DoubleSide, depthTest: false, transparent: true }),
       );
       ring.rotation.x = -Math.PI / 2;
-      ring.position.copy(toWorld(x, y, 0.005));
+      ring.position.copy(toWorld(x, y, this.surface + 0.005));
+      if (this.surface > 0) ring.renderOrder = 2;
       layer.add(ring);
+    }
+    this.draw();
+  }
+
+  // lines on the floor showing where people have been.
+  // trails: [{ points: [[x, y], ...], found: true for the simulator's answer }]
+  setTrails(index, trails) {
+    const { trails: layer } = this.panels[index];
+    this.#clear(layer);
+    for (const { points, found } of trails) {
+      if (points.length < 2) continue;
+      const line = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(points.map(([x, y]) => toWorld(x, y, this.surface + 0.01))),
+        new THREE.LineBasicMaterial({ color: found ? NODE : INK, depthTest: false, transparent: true }),
+      );
+      line.renderOrder = 1;
+      layer.add(line);
     }
     this.draw();
   }

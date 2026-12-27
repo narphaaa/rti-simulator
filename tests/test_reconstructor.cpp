@@ -164,6 +164,29 @@ TEST_CASE("a reconstructor outlives what it was built from") {
     CHECK_THAT(reconstructor.to_grid(image).get_flat(10), WithinAbs(image(10), 0.0));
 }
 
+TEST_CASE("average strength is the average diagonal entry") {
+    const Fixture f;
+    CHECK_THAT(f.reconstructor.average_strength(Method::tikhonov),
+               WithinAbs((f.W * f.W.transpose()).diagonal().mean(), 1e-10));
+
+    const int voxels = static_cast<int>(f.grid.get_total());
+    MatrixXd C(voxels, voxels);
+    for (int a = 0; a < voxels; ++a) {
+        for (int b = 0; b < voxels; ++b) {
+            double ax, ay, az, bx, by, bz;
+            int i, j, k;
+            f.grid.to_3d_index(static_cast<size_t>(a), i, j, k);
+            f.grid.get_voxel_centre(i, j, k, ax, ay, az);
+            f.grid.to_3d_index(static_cast<size_t>(b), i, j, k);
+            f.grid.get_voxel_centre(i, j, k, bx, by, bz);
+            C(a, b) = std::exp(-std::hypot(ax - bx, ay - by, az - bz) / Reconstructor::DEFAULT_CORRELATION);
+        }
+    }
+    CHECK_THAT(f.reconstructor.average_strength(Method::smooth),
+               WithinAbs((f.W * C * f.W.transpose()).diagonal().mean(), 1e-10));
+    CHECK_THROWS_AS(f.reconstructor.average_strength(Method::least_squares), std::invalid_argument);
+}
+
 TEST_CASE("method names go both ways") {
     for (Method method : all_methods()) CHECK(method_from_string(to_string(method)) == method);
     CHECK_THROWS_AS(method_from_string("magic"), std::invalid_argument);

@@ -80,7 +80,17 @@ work through these modules in order.
 *   **reading:** `05-cpp-control-flow.md`, then `06-visualisation.md`
 *   **checkpoint:** why is it bad architectural design to write an opengl renderer directly inside the c++ solver class?
 
-## module 7: interview defense & critical evaluation
+## module 7: tracking & real measurements
+**objective:** use time as well as space. follow one person through real, reflection-filled recordings.
+
+*   **topics covered:**
+    *   bayes' theorem as a way to combine what you knew with what you just saw.
+    *   predict and update: a probability grid over the floor.
+    *   testing honestly: choosing settings on one recording and scoring on another.
+*   **reading:** `07-tracking.md`, then `../docs/06-real-measurements.md`
+*   **checkpoint:** one image points at the far side of the house. why doesn't the tracker believe it, and what would make it change its mind?
+
+## module 8: interview defense & critical evaluation
 **objective:** subject the entire project to extreme scrutiny. understand its physical limitations and alternative engineering choices.
 
 *   **topics covered:**
