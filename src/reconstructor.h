@@ -73,6 +73,10 @@ public:
     // the lambda that AUTO picks for tikhonov or smooth
     double choose_lambda(Method method, const Eigen::VectorXd& measurements) const;
 
+    // how strongly the average link responds to the prior. as lambda, it gives
+    // the readings and the prior an equal say.
+    double average_strength(Method method) const;
+
     // copy a reconstruction into a grid, for display and scoring
     VoxelGrid to_grid(const Eigen::VectorXd& image) const;
 

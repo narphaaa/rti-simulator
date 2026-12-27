@@ -86,7 +86,75 @@ async function openDemo(options) {
   return { page, problems, read };
 }
 
+async function openWalk(options) {
+  const { page, problems } = await open('/real.html', { reducedMotion: 'reduce', ...options });
+  await page.waitForSelector('#walk[data-ready]', { state: 'attached', timeout: 20000 });
+  const find = (name) => page.locator(`[data-walk="${name}"]`);
+  return { page, problems, find, read: (name) => find(name).textContent() };
+}
+
+// what docs/real-walks.csv says, the way the page writes it
+async function published(walk, method) {
+  const csv = await readFile(new URL('../../docs/real-walks.csv', import.meta.url), 'utf8');
+  const row = csv.split(/\r?\n/).find((line) => line.startsWith(`${walk},${method},`)).split(',');
+  return { median: `${row[3]}m`, within: `${row[5]}%` };
+}
+
 describe('the site', { concurrency: 3 }, () => {
+  test('the real house page agrees with the published results', async () => {
+    const { page, problems, find, read } = await openWalk();
+    const agrees = async (walk, method) => {
+      const { median, within } = await published(walk, method);
+      await page.waitForFunction((m) => document.querySelector('[data-walk="median"]').textContent === m, median);
+      assert.equal(await read('within'), within);
+    };
+    assert.equal(await read('links'), '45');
+    assert.equal(await read('error'), 'nobody in');
+    await agrees('2', 'tracked');
+    await find('tracker').uncheck();
+    await agrees('2', 'image-only');
+    await find('walk').selectOption('1');
+    await agrees('1', 'image-only');
+    await find('tracker').check();
+    await agrees('1', 'tracked');
+    assert.deepEqual(problems, []);
+    await page.close();
+  });
+
+  test('the real house recording can be played and scrubbed', async () => {
+    const { page, problems, find, read } = await openWalk();
+    assert.equal(await read('play'), 'play'); // reduced motion starts paused
+    await find('time').fill('120');
+    assert.equal(await read('clock'), '2:00');
+    assert.match(await read('error'), /^\d\.\d\dm$/);
+    const paused = await find('stage').locator('canvas').screenshot();
+
+    await find('speed').selectOption('20');
+    await find('play').click();
+    assert.equal(await read('play'), 'pause');
+    await page.waitForFunction(() => Number(document.querySelector('[data-walk="time"]').value) > 125);
+    await find('play').click();
+    const stopped = await find('time').inputValue();
+    assert.ok(!paused.equals(await find('stage').locator('canvas').screenshot()), 'nothing moved');
+    assert.equal(await find('time').inputValue(), stopped, 'it kept playing');
+
+    // reaching the end starts again
+    await find('time').fill(await find('time').getAttribute('max'));
+    await find('play').click();
+    await page.waitForFunction(() => Number(document.querySelector('[data-walk="time"]').value) < 100);
+    assert.deepEqual(problems, []);
+    await page.close();
+  });
+
+  test('a recording that fails to load says so', async () => {
+    const page = await browser.newPage();
+    await page.route((url) => url.hostname !== '127.0.0.1', answerExternal);
+    await page.route('**/basement_listenx_out_2.txt', (route) => route.fulfill({ status: 500 }));
+    await page.goto(`${base}/real.html`);
+    await page.getByText("the recording couldn't be played").waitFor();
+    await page.close();
+  });
+
   test('the demo starts and finds both people', async () => {
     const { page, problems, read } = await openDemo();
     assert.equal(await read('found'), '2 of 2');
@@ -156,9 +224,9 @@ describe('the site', { concurrency: 3 }, () => {
   });
 
   test('nothing overflows on a phone', async () => {
-    for (const path of ['/', '/demo.html']) {
+    for (const path of ['/', '/demo.html', '/real.html']) {
       const { page, problems } = await open(path, { viewport: { width: 360, height: 740 } });
-      if (path === '/demo.html') await page.waitForSelector('#demo[data-ready]', { state: 'attached', timeout: 20000 });
+      if (path !== '/') await page.waitForSelector('body[data-ready]', { state: 'attached', timeout: 20000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
       assert.deepEqual(problems, []);
       await page.close();
@@ -171,7 +239,7 @@ describe('the site', { concurrency: 3 }, () => {
     const demos = await home.locator('a[href="demo.html"]').count();
     assert.deepEqual(homeProblems, []);
     await home.close();
-    assert.equal(cards.length, 4);
+    assert.equal(cards.length, 5);
     assert.ok(demos > 0, 'nothing links to the demo');
     for (const link of [...cards, 'demo.html']) {
       const { page, problems } = await open(`/${link}`);

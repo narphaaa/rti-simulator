@@ -89,9 +89,12 @@ add_library(rti-core STATIC
     src/evaluation.cpp
     src/forward_model.cpp
     src/node.cpp
+    src/recording.cpp
     src/reconstructor.cpp
     src/scene.cpp
+    src/tracker.cpp
     src/voxel_grid.cpp
+    src/walk.cpp
 )
 target_include_directories(rti-core PUBLIC src)
 target_link_libraries(rti-core PUBLIC Eigen3::Eigen PRIVATE rti-flags)
@@ -104,7 +107,7 @@ if(EMSCRIPTEN)
     target_link_options(rti-web PRIVATE
         -sMODULARIZE -sEXPORT_ES6 -sENVIRONMENT=web,node -sFILESYSTEM=0
         -sALLOW_MEMORY_GROWTH -sEXPORTED_FUNCTIONS=_malloc,_free
-        -sEXPORTED_RUNTIME_METHODS=HEAPF64)
+        -sEXPORTED_RUNTIME_METHODS=HEAPF64,HEAPU8)
     set_target_properties(rti-web PROPERTIES OUTPUT_NAME rti SUFFIX .mjs)
     return()
 endif()
@@ -133,6 +136,7 @@ add_library(rti STATIC
     src/scene_json.cpp
     src/study.cpp
     src/visualiser.cpp
+    src/walk_study.cpp
     ${embedded}
 )
 target_include_directories(rti PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)

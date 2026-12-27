@@ -57,6 +57,17 @@
 17. **Three.js** (2024) https://threejs.org/
     - JavaScript 3D library used for the interactive visualisation
 
+## data
+
+20. **Patwari, N.** (2016) "Indoor/Basement RTI Data Set", Sensing, People, and Networks Lab, University of Utah. https://github.com/npatwari/rti
+    - the real measurements in `06-real-measurements.md`, and the example program they're compared with
+
+21. **Kaltiokallio, O., Bocca, M. and Patwari, N.** (2012) "Enhancing the Accuracy of Radio Tomographic Imaging Using Channel Diversity", *9th IEEE International Conference on Mobile Ad hoc and Sensor Systems*
+    - the method that example program uses, and the reason for preferring strong channels
+
+22. **Thrun, S., Burgard, W. and Fox, D.** (2005) *Probabilistic Robotics*, MIT Press
+    - Bayes filters on a grid
+
 ## online resources
 
 18. **3Blue1Brown** (2016) "Essence of Linear Algebra" series, YouTube

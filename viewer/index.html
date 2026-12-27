@@ -129,6 +129,8 @@
     gap: 0.75rem;
   }
 
+  .card-wide { grid-column: 1 / -1; }
+
   .card:hover {
     border-color: var(--card-border-hover);
     background: var(--card-bg-hover);
@@ -319,7 +321,7 @@
     .topbar { padding: 1rem 1.25rem; }
     .topbar-links { gap: 1rem; }
     .topbar-links a { white-space: nowrap; letter-spacing: 0.06em; }
-    .topbar-links a:nth-child(3) { display: none; }
+    .topbar-links a:nth-child(1), .topbar-links a:nth-child(4) { display: none; }
     .hero { padding: 6rem 1.25rem 3rem; }
     .stats { gap: 1.5rem; }
     .cards { grid-template-columns: 1fr !important; }
@@ -331,6 +333,7 @@
   <nav class="topbar">
     <a href="https://0xnath-live.vercel.app" class="topbar-brand">nathan pang</a>
     <div class="topbar-links">
+      <a href="real.html">real house</a>
       <a href="demo.html">live demo</a>
       <a href="https://github.com/narphaaa/rti-simulator" target="_blank">source code</a>
       <a href="https://github.com/narphaaa" target="_blank">github</a>
@@ -350,10 +353,10 @@
     <div class="stats">
       <div class="stat">
         <div class="stat-value">0.075m</div>
-        <div class="stat-label">typical error</div>
+        <div class="stat-label">simulated error</div>
       </div>
       <div class="stat">
-        <div class="stat-value">2,609</div>
+        <div class="stat-value">3,344</div>
         <div class="stat-label">lines of C++</div>
       </div>
       <div class="stat">
@@ -367,6 +370,12 @@
     </div>
 
     <div class="cards">
+      <a href="real.html" class="card card-wide">
+        <span class="card-tag">real measurements</span>
+        <span class="card-title">following a real person around a real house</span>
+        <span class="card-desc">ten radios in a basement, recorded by the university of utah. the same solver plus a tracker follows someone walking, typically 0.62m off on a recording it was never tuned on. the example program published with the data manages 1.01m.</span>
+      </a>
+
       <a href="comparison.html" class="card">
         <span class="card-tag">interactive 3D</span>
         <span class="card-title">ground truth vs reconstruction</span>
@@ -405,6 +414,9 @@
       </p>
       <p>
         eight corner nodes turn out not to be enough. 24 of their 28 links run along the walls, floor and ceiling, so someone standing at a random spot is usually missed. with <strong>24 nodes in rings</strong> around the walls there are 276 links, and the simulator finds them <strong>99%</strong> of the time, typically <strong>0.075m</strong> off, with 0.5 dB of noise. it starts missing people at around <strong>1 dB</strong>. real rooms also have reflections, which this doesn't model.
+      </p>
+      <p>
+        so i tried it on <strong>real radios</strong>. the university of utah published recordings of someone walking around a basement surrounded by ten sensors. reflections make single images unreliable: about one in five points more than 2m away from the person. a <strong>Bayes filter</strong> fixes most of that by remembering where the person was and how far they could have walked since. <strong><a href="real.html">watch it follow them</a></strong>.
       </p>
       <p>
         the <strong><a href="demo.html">live demo</a></strong> is the same C++ compiled to WebAssembly, solving in your browser as you drag people around. there's no backend.

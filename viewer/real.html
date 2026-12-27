@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="Ten real radios follow a real person around a house basement, using recorded signal strength and nothing else.">
+<title>rti · real house</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#127760;</text></svg>">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,500;0,600;1,500&family=Instrument+Sans:wght@400;500&family=JetBrains+Mono&display=swap');
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  :root {
+    --cream: #F3F1EA;
+    --ink: #111010;
+    --muted: #8A8680;
+    --border: rgba(17,16,16,0.08);
+    --topbar-bg: rgba(243,241,234,0.85);
+    --social-bg: rgba(243,241,234,0.6);
+    --social-bg-hover: rgba(243,241,234,1);
+    --social-border-hover: rgba(17,16,16,0.15);
+  }
+  #room { position: fixed; inset: 0; }
+  #room canvas { display: block; touch-action: none; }
+  body {
+    background: var(--cream);
+    overflow: hidden;
+    font-family: 'Instrument Sans', -apple-system, Helvetica, sans-serif;
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1rem 1.75rem;
+    z-index: 20;
+    border-bottom: 1px solid var(--border);
+    background: var(--topbar-bg);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .topbar-brand {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .topbar-link {
+    color: var(--muted);
+    text-decoration: none;
+    font-size: 0.6rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+    padding: 0.4rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 100px;
+    background: var(--social-bg);
+    transition: color 0.3s ease, border-color 0.3s ease, background 0.3s ease;
+  }
+  .topbar-link:hover {
+    color: var(--ink);
+    border-color: var(--social-border-hover);
+    background: var(--social-bg-hover);
+  }
+  #info {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 1.75rem;
+    z-index: 15;
+    max-width: 480px;
+  }
+  #info h1 {
+    font-family: 'Playfair Display', Georgia, serif;
+    font-size: 0.95rem;
+    font-weight: 500;
+    font-style: italic;
+    color: var(--ink);
+    letter-spacing: -0.005em;
+    margin-bottom: 0.3rem;
+  }
+  #info .caption {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  #info .caption + .caption { margin-top: 0.35rem; }
+  #info a { color: inherit; }
+  .timestamp {
+    position: fixed;
+    bottom: 1.5rem;
+    right: 1.75rem;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.6rem;
+    color: var(--muted);
+    opacity: 0.35;
+    letter-spacing: 0.1em;
+    z-index: 15;
+  }
+  #room .message {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    text-align: center;
+    font-size: 0.85rem;
+    line-height: 1.8;
+    color: var(--muted);
+  }
+  body[data-ready] #room .message { display: none; }
+  .controls {
+    position: fixed;
+    top: 5rem;
+    right: 1.75rem;
+    z-index: 15;
+    width: 236px;
+    padding: 1.25rem;
+    display: grid;
+    gap: 0.9rem;
+    background: rgba(255,255,255,0.5);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+  }
+  .controls label, .controls .field { display: grid; gap: 0.35rem; }
+  .controls .name, .controls dt {
+    font-size: 0.6rem;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 500;
+    color: #6b6761;
+  }
+  .controls .row { display: flex; justify-content: space-between; align-items: center; }
+  .controls output, .controls dd, .controls select, .controls button {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink);
+  }
+  .controls select, .controls button {
+    height: 2rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--social-bg);
+    cursor: pointer;
+    transition: border-color 0.3s ease, background 0.3s ease;
+  }
+  .controls select { width: 100%; padding: 0 0.5rem; }
+  .controls .row { gap: 0.5rem; }
+  .controls .wide { flex: 1; }
+  .controls .speed { width: 5rem; }
+  .controls select:hover, .controls button:hover {
+    border-color: var(--social-border-hover);
+    background: var(--social-bg-hover);
+  }
+  .controls input { accent-color: #4488ff; }
+  .controls input[type=range] { width: 100%; }
+  .controls .toggle { display: flex; align-items: center; gap: 0.5rem; }
+  .controls dl { display: grid; gap: 0.4rem; padding-top: 0.9rem; border-top: 1px solid var(--border); }
+  .controls dl div { display: flex; justify-content: space-between; align-items: baseline; }
+  @media (max-width: 640px) {
+    .topbar { padding: 0.85rem 1rem; }
+    #info { left: 1rem; bottom: 1rem; max-width: calc(100% - 2rem); }
+    .timestamp { display: none; }
+    #room { bottom: 46dvh; }
+    #info { bottom: calc(46dvh + 0.75rem); }
+    .controls { top: auto; left: 0; right: 0; bottom: 0; width: auto; height: 46dvh; overflow: auto; border-radius: 12px 12px 0 0; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+} }
+</script>
+</head>
+<body id="walk">
+<div id="room" data-walk="stage" role="img"
+     aria-label="3D view of the basement: ten radios around the edge, the person's real position, and where the radios place them.">
+  <p class="message">loading the recording</p>
+</div>
+<nav class="topbar">
+  <a href="./" class="topbar-brand">nathan pang</a>
+  <a href="./" class="topbar-link">← all views</a>
+</nav>
+<div class="controls">
+  <label><span class="name">recording</span>
+    <select data-walk="walk">
+      <option value="2" selected>walk 2, never tuned on</option>
+      <option value="1">walk 1, used for tuning</option>
+    </select>
+  </label>
+  <label>
+    <span class="row"><span class="name">time</span><output data-walk="clock">0:50</output></span>
+    <input type="range" data-walk="time" min="50" max="400" step="0.1" value="50">
+  </label>
+  <div class="row">
+    <button type="button" class="wide" data-walk="play">pause</button>
+    <select data-walk="speed" aria-label="playback speed" class="speed">
+      <option value="1">1x</option>
+      <option value="4">4x</option>
+      <option value="8" selected>8x</option>
+      <option value="20">20x</option>
+    </select>
+  </div>
+  <label class="toggle"><input type="checkbox" data-walk="tracker" checked> <span class="name">tracker</span></label>
+  <dl>
+    <div><dt>error now</dt><dd data-walk="error">–</dd></div>
+    <div><dt>typical error</dt><dd data-walk="median">–</dd></div>
+    <div><dt>within 1m</dt><dd data-walk="within">–</dd></div>
+    <div><dt>radio links</dt><dd data-walk="links">–</dd></div>
+    <div><dt>time per scan</dt><dd data-walk="solve">–</dd></div>
+  </dl>
+</div>
+<div id="info">
+  <h1>real radios · real house</h1>
+  <div class="caption">black box: where they really were</div>
+  <div class="caption">blue box: where the radios say</div>
+  <div class="caption"><a href="https://github.com/npatwari/rti">recorded by neal patwari, university of utah</a></div>
+</div>
+<div class="timestamp" id="ts"></div>
+
+<script type="module">
+  const root = document.getElementById('walk');
+  const fail = (error) => {
+    console.error(error);
+    delete root.dataset.ready;
+    root.querySelector('.message').textContent =
+      "the recording couldn't be played. it needs a connection, WebGL and WebAssembly.";
+  };
+  try {
+    const { startWalk } = await import('./js/walk.js');
+    root.addEventListener('walkerror', ({ detail }) => fail(detail));
+    await startWalk(root);
+  } catch (error) {
+    fail(error);
+  }
+</script>
+<script>
+  (function(){
+    const ts = document.getElementById('ts');
+    if (!ts) return;
+    function tick() {
+      const d = new Date();
+      ts.textContent = d.toISOString().slice(0, 19).replace('T',' ') + ' UTC';
+    }
+    tick();
+    setInterval(tick, 1000);
+  })();
+</script>
+</body>
+</html>

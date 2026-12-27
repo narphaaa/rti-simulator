@@ -81,6 +81,18 @@ the two sides only meet at the measurements. the solver never sees the scene, an
 - people are peaks in the floor map, at least 0.5m apart
 - targets are matched one to one with the real people
 
+### Recording / Route
+- reads measurements from real radios, and works out where the person really was
+- fills in lost packets, and refuses files that don't match their description
+
+### Tracker
+- a Bayes filter: a probability for each square of the floor, updated with every image
+- knows nothing about radio. it only sees floor maps and how much time has passed
+
+### walk
+- the pipeline for a recording: Recording -> link changes -> Reconstructor -> Tracker
+- uses the same ForwardModel and Reconstructor as the simulator. only the measurements are different
+
 ### Visualiser
 - ASCII terminal output (density characters)
 - PPM image export (heat map colour mapping)

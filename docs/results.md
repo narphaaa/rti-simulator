@@ -116,6 +116,8 @@ the two agree to within 1 part in 10^14. times vary between machines and runs, s
 
 ## what this doesn't show
 
+these are all simulated. [06-real-measurements.md](06-real-measurements.md) has the results on real radios.
+
 - **radio isn't a straight line.** at 2.4GHz the wavelength is 12cm, so signals bend around people and reflect off everything. none of that is modelled, and it's the main reason real systems do worse.
 - **the noise is too well behaved.** it's gaussian and independent between links. real interference comes in bursts and hits many links at once.
 - **people aren't boxes.** 4 dB/m is an effective value that makes a straight-line model behave sensibly, not a measured property of the body.

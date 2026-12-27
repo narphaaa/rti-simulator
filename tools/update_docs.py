@@ -2,6 +2,7 @@
 """Copy measured results into the docs, so the numbers can't drift.
 
     rti-simulator study --csv docs/results.csv --map docs/error-map.csv
+    rti-simulator walk --csv docs/real-walks.csv
     python3 tools/update_docs.py            # rewrite the tables and the map
     python3 tools/update_docs.py --check    # fail if anything is out of date
 
@@ -17,6 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 MISSED = 2.8  # errors this big mean nobody was detected
 
 LAYOUTS = {"cube8": "8 in the corners", "ring16": "16 in two rings", "ring24": "24 in three rings"}
+
+
+WALKERS = {
+    "guess-the-middle": "guess the middle of the house",
+    "published-example": "the example program published with the data",
+    "image-only": "this solver, one image at a time",
+    "tracked": "this solver, with the tracker",
+}
 
 
 def read(name):
@@ -74,6 +83,15 @@ def tables(results):
             [[f"{r['voxel_m']}m", f"{round(2 / float(r['voxel_m'])) ** 3:,}"] + accuracy(r)
              for r in of("resolution")]),
     }
+
+
+def walk_table(results):
+    rows = lambda walk: {r["method"]: r for r in results if r["walk"] == walk}
+    tuned, fresh = rows("1"), rows("2")
+    return markdown(
+        ["method", "median error", "90th percentile", "within 1m", "median on walk 1, used for tuning"],
+        [[name, fresh[m]["median_error_m"] + "m", fresh[m]["p90_error_m"] + "m",
+          percent(fresh[m]["within_1m_pct"]), tuned[m]["median_error_m"] + "m"] for m, name in WALKERS.items()])
 
 
 # ---- the error map ----
@@ -137,7 +155,7 @@ def error_map(points):
 def main():
     check = "--check" in sys.argv[1:]
     wanted = {}
-    generated = tables(read("results.csv"))
+    generated = tables(read("results.csv")) | {"walks": walk_table(read("real-walks.csv"))}
     used = set()
     for path in [ROOT / "README.md", *sorted((ROOT / "docs").glob("*.md"))]:
         text = path.read_text(encoding="utf-8")

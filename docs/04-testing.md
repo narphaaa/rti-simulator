@@ -81,6 +81,33 @@ each table row is a real test. the names in the source are close to the descript
 | empty or very faint images | nobody |
 | pairing targets with people | the best overall pairing, not the first one found |
 
+### 2.7 recordings (`tests/test_recording.cpp`)
+
+| test | expected |
+| --- | --- |
+| readings that spell out their own channel, transmitter and receiver | each one lands in the right place |
+| lost packets | the last good reading |
+| broken files | an error, never a wrong answer |
+| the route | the right position at, between and outside the marked spots |
+
+### 2.8 tracker (`tests/test_tracker.cpp`)
+
+| test | expected |
+| --- | --- |
+| the prediction step against a direct 2D blur | equal to within rounding |
+| the probabilities | always add up to 1, including next to walls |
+| one false image, 5m away | the answer moves less than 0.5m |
+| evidence that keeps coming | the tracker changes its mind |
+
+### 2.9 the real house (`tests/test_walk.cpp`)
+
+| test | expected |
+| --- | --- |
+| a link that gets stronger or weaker by 6dB | counts as 6dB either way |
+| cutting a recording short | the earlier answers don't change, so nothing looks into the future |
+| the published example, rewritten | the same errors as the original Python |
+| the table in `06-real-measurements.md` | reproduced exactly |
+
 ## 3. integration tests
 
 `tests/test_cli.cpp` runs the program the way a user would: every built-in scene, saved pages and images, the study, bad options and missing files. it includes a person behind a concrete wall, which has to be found.
@@ -95,7 +122,9 @@ each table row is a real test. the names in the source are close to the descript
 
 - the WebAssembly build has to match `tests/golden.json`, the same file that the native tests check
 - solving hundreds of times mustn't leak memory
+- the recorded walks have to score the same in the browser as on the desktop
 - the demo has to work with a mouse and a keyboard, with every layout and method
+- the real house page has to show the published numbers, play, pause, jump around, and say so if a recording doesn't load
 - no page may log an error, have a missing file or overflow on a phone
 
 ## 6. results

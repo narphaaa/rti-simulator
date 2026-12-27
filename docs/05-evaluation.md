@@ -57,9 +57,13 @@ version 1 solved the textbook formula directly, so it was stuck at 1,000 voxels,
 
 with 24 nodes in rings and 0.5dB of noise, a person at a random spot is found 99% of the time, with a median error of 0.075m. with the original 8 corner nodes the best method finds 21%. the full tables are in [results.md](results.md).
 
+### on real measurements
+
+on recordings from 10 real radios in a basement, the solver with a tracker has a median error of 0.62m. the example program published with the data gets 1.01m on the same walk. the settings were chosen on a different walk. [06-real-measurements.md](06-real-measurements.md) has the details.
+
 ## 3. limitations
 
-1. **straight-line propagation**: this is the big one. real 2.4GHz signals have Fresnel zones (ellipsoidal beam shapes) and multipath reflections, and people cast blurry shadows instead of sharp ones. every number here is a best case.
+1. **straight-line propagation**: this is the big one. real 2.4GHz signals have Fresnel zones (ellipsoidal beam shapes) and multipath reflections, and people cast blurry shadows instead of sharp ones. the simulated numbers are a best case: in a real house the typical error is 0.62m ([06-real-measurements.md](06-real-measurements.md)).
 
 2. **noise margin**: a person only blocks about 2dB, so 1dB of noise per reading is already a problem. a real deployment would need to average several readings.
 
@@ -67,7 +71,7 @@ with 24 nodes in rings and 0.5dB of noise, a person at a random spot is found 99
 
 4. **people close together merge**: two people less than about 0.5m apart are reported as one.
 
-5. **one snapshot at a time**: real RTI tracks movement over time, using temporal filtering (a Kalman filter) to improve accuracy.
+5. **tracking is for one person**: the tracker follows a single person through the real recordings. it can't follow two, or say that nobody is there.
 
 6. **no CSI**: the simulator uses RSS (a single signal strength value per link). ESP32s can also report channel state information, which is a value for each sub-carrier.
 
@@ -77,14 +81,16 @@ if i were to continue this project (and i plan to for the hardware phase):
 
 1. **Fresnel zone weighting**: replace line-based weights with ellipsoidal weights for more physically accurate modelling
 2. **multipath**: simulate reflections, to measure how much they hurt
-3. **temporal tracking**: add Kalman filtering across sequential frames for real-time tracking
+3. **tracking several people**: and noticing when there's nobody
 4. **CSI support**: extend the forward model to simulate per-sub-carrier data
-5. **hardware deployment**: run real ESP32 measurements through the same reconstruction pipeline
+5. **my own hardware**: collect ESP32 measurements and run them through the pipeline that now works on the University of Utah's
+
+two things that used to be on this list are done: tracking over time, and running real measurements through the same solver.
 
 ## 5. what version 1 got wrong, and what changed
 
 - **testing on one easy scene.** a person in the exact centre made every method look excellent. random positions showed that the corner layout is worse than guessing the middle. this is the most important lesson in the project.
-- **no automated tests.** the checks were done by eye, and wrong conclusions survived. there are now over 80 tests, and they run on every push.
+- **no automated tests.** the checks were done by eye, and wrong conclusions survived. there are now over 110 tests, and they run on every push.
 - **blaming physics for a bug.** the wall scene "failed" because the wall was never drawn, not because concrete hides people. [04-testing.md](04-testing.md) has the details.
 - **testing the solver on its own approximation.** measurements used to be generated with the same voxel matrix that was then inverted, which flatters the result. they now come from the exact geometry.
 - **one fixed lambda.** 1.0 was a decent guess for one layout and one noise level. it's now chosen from the data by cross-validation.

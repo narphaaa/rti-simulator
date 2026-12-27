@@ -98,3 +98,14 @@ the cause is the layout. 24 of the 28 links between 8 corner nodes run along the
 - a study that measures accuracy over hundreds of random scenes. the tables in the docs are generated from it
 - the simulator compiled to WebAssembly, with a live demo where people can be dragged around
 - the documentation corrected to match, including the references
+
+### session 8: real radios
+
+the biggest weakness left was that every result came from my own simulator. the University of Utah has published recordings from 10 radios in a house basement, with someone walking a known route, so the solver was tried on those.
+
+- each image by itself was typically 0.78m off, but sometimes pointed at the wrong side of the house. reflections make a second bright patch, and it can be brighter than the real one.
+- a Bayes filter over the floor, which knows that people walk and don't teleport, brought that down to 0.63m.
+- counting a link as changed when it gets *stronger* as well as weaker mattered more than expected. blocking a reflection can improve a signal.
+- all the choices were made on the first walk. the second one was scored afterwards and came out at 0.62m.
+- for comparison, the example program published with the data was rewritten in C++, checked against the original, and scored on the same scans: 1.01m.
+- a new page on the site plays the recordings, with the C++ running in the browser.

@@ -80,3 +80,36 @@ test('solving again and again does not leak memory', () => {
   for (let i = 0; i < 300; i++) solve({ ...CASES[3], seed: i });
   assert.equal(module.HEAPF64.length, before);
 });
+
+// docs/real-walks.csv is written by the desktop program
+test('the recorded walks score the same as on the desktop', async () => {
+  const text = (path) => readFile(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const data = (name) => text(`viewer/data/basement/${name}`);
+  const rows = (await text('docs/real-walks.csv')).trim().split(/\r?\n/).map((line) => line.split(','));
+  const place = (string) => {
+    const bytes = new TextEncoder().encode(`${string}\0`);
+    const pointer = module._malloc(bytes.length);
+    module.HEAPU8.set(bytes, pointer);
+    return pointer;
+  };
+  for (const walk of ['1', '2', '1']) { // going back to the first must not change it
+    const files = await Promise.all([
+      data('sensor_coords_basement_m.txt'), data(`basement_listenx_out_${walk}.txt`),
+      data('pivot_coords_basement_m.txt'), data(`path_basement_${walk}_f.txt`)]);
+    const pointers = files.map(place);
+    const scans = module._rti_walk_load(...pointers);
+    pointers.forEach((pointer) => module._free(pointer));
+    assert.equal(scans, walk === '1' ? 642 : 635);
+
+    const truth = read(module._rti_walk_truth(), scans * 2);
+    for (const [method, pointer] of [['tracked', module._rti_walk_tracked()], ['image-only', module._rti_walk_brightest()]]) {
+      const answers = read(pointer, scans * 2);
+      const errors = Array.from({ length: scans }, (_, i) =>
+        Math.hypot(answers[2 * i] - truth[2 * i], answers[2 * i + 1] - truth[2 * i + 1]))
+        .filter((e) => !Number.isNaN(e)).sort((a, b) => a - b);
+      const [, , count, median] = rows.find((r) => r[0] === walk && r[1] === method);
+      assert.equal(errors.length, Number(count));
+      close(errors[Math.floor(0.5 * (errors.length - 1))], Number(median), 0.0051, `${method}, walk ${walk}`);
+    }
+  }
+});

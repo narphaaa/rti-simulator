@@ -1,0 +1,9 @@
+walk,method,scans,median_error_m,p90_error_m,within_1m_pct
+1,guess-the-middle,508,2.51,3.81,13
+1,published-example,508,1.07,2.64,47
+1,image-only,508,0.78,2.29,59
+1,tracked,508,0.63,1.50,77
+2,guess-the-middle,508,2.51,3.81,13
+2,published-example,508,1.01,2.74,49
+2,image-only,508,0.83,2.44,57
+2,tracked,508,0.62,1.64,74

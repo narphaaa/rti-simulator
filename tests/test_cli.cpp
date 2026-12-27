@@ -100,6 +100,26 @@ TEST_CASE("bench compares the solver with the textbook formula") {
     CHECK_THAT(result.out, ContainsSubstring("e-1"));  // agree to at least 10 digits
 }
 
+TEST_CASE("walk scores the real recordings") {
+    const TemporaryFolder folder("walk");
+    fs::create_directories(folder.path);
+    const auto csv = (folder.path / "walks.csv").string();
+    const auto result = call({"walk", "--data", PROJECT_DIR "/viewer/data/basement", "--csv", csv});
+    CHECK(result.code == 0);
+    CHECK(result.err.empty());
+    CHECK_THAT(result.out, ContainsSubstring("published-example"));
+    std::ifstream file(csv);
+    int lines = 0;
+    for (std::string line; std::getline(file, line);) ++lines;
+    CHECK(lines == 9);  // a heading, then 4 methods on 2 walks
+}
+
+TEST_CASE("missing recordings exit with 1") {
+    const auto result = call({"walk", "--data", "nowhere"});
+    CHECK(result.code == 1);
+    CHECK_THAT(result.err, ContainsSubstring("sensor_coords_basement_m.txt"));
+}
+
 TEST_CASE("help is available") {
     for (const char* flag : {"help", "--help", "-h"}) {
         const auto result = call({flag});
@@ -124,6 +144,7 @@ TEST_CASE("mistakes are explained and exit with 2") {
         std::vector<std::string>{"run", "--method", "magic"},
         std::vector<std::string>{"run", "--scene", "atlantis"},
         std::vector<std::string>{"study", "--trials", "0"},
+        std::vector<std::string>{"walk", "--walk", "3"},
         std::vector<std::string>{"bench", "--fast", "yes"});
     const auto result = call(arguments);
     INFO(arguments.back());
