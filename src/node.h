@@ -1,120 +1,81 @@
 // ============================================================================
-// node.h - Sensor Node and Radio Link Definitions
+// node.h - Sensor Nodes and Radio Links
 // ============================================================================
-// a "node" is one ESP32 sensor mounted at a known position in the room.
-// a "link" is a radio signal path between two nodes.
+// a "node" is one radio (an ESP32, say) at a known position in the room.
+// a "link" is the straight path between two nodes.
 //
-// in the real hardware version, each node transmits WiFi packets and
-// measures the received signal strength (RSS) from every other node.
-// in this simulator, we calculate what the RSS would be based on what
-// objects are blocking the path between each pair of nodes.
+// N nodes give N*(N-1)/2 links, so coverage grows quickly:
+//   8 nodes = 28 links,  16 nodes = 120 links,  24 nodes = 276 links
 //
-// with N nodes, there are N*(N-1)/2 unique links:
-//   4 nodes  =  6 links
-//   6 nodes  = 15 links
-//   8 nodes  = 28 links
-//  12 nodes  = 66 links
-//
-// more links = more data = better reconstruction accuracy
+// but the number of links isn't the whole story. a link only says something
+// about the space it passes through, so where the nodes go matters just as
+// much. see docs/results.md for how much.
 // ============================================================================
 
 #ifndef NODE_H
 #define NODE_H
 
-#include <vector>
+#include <cstddef>
 #include <string>
+#include <vector>
 
-// ============================================================================
-// Node - a single sensor in the network
-// ============================================================================
-// stores the 3D position and an ID for identification.
-// positions are in metres, relative to the room origin (0, 0, 0) which
-// is the bottom-left-front corner.
-// ============================================================================
+// a sensor. positions are in metres from the room's (0, 0, 0) corner.
 struct Node {
-    int id;        // unique identifier (0, 1, 2, ...)
-    double x;      // position along room width (metres)
-    double y;      // position along room depth (metres)
-    double z;      // position along room height (metres)
+    int id;
+    double x, y, z;
 
-    // constructor - create a node at a specific position
-    Node(int id, double x, double y, double z)
-        : id(id), x(x), y(y), z(z) {}
+    Node(int id, double x, double y, double z) : id(id), x(x), y(y), z(z) {}
 };
 
-// ============================================================================
-// Link - a radio signal path between two nodes
-// ============================================================================
-// each link has a baseline RSS (signal strength when room is empty)
-// and a current RSS (signal strength right now). the difference
-// (attenuation) tells us if something is blocking the path.
-//
-// attenuation = baseline_rss - current_rss
-//   positive attenuation = something is blocking the signal
-//   zero attenuation = path is clear
-//   negative attenuation = noise (shouldn't happen in clean data)
-// ============================================================================
+// a radio path between two nodes, stored as their IDs
 struct Link {
-    int node_a;         // ID of the first node
-    int node_b;         // ID of the second node
-    double baseline_rss; // RSS when room is empty (dBm)
-    double current_rss;  // RSS right now (dBm)
+    int node_a, node_b;
 
-    // computed attenuation - how much signal was lost
-    double attenuation() const {
-        return baseline_rss - current_rss;
-    }
-
-    // constructor
-    Link(int a, int b)
-        : node_a(a), node_b(b), baseline_rss(0.0), current_rss(0.0) {}
+    Link(int a, int b) : node_a(a), node_b(b) {}
 };
 
-// ============================================================================
-// NodeNetwork - manages all nodes and their links
-// ============================================================================
-// handles creating nodes, generating all possible links between them,
-// and providing access to the link data for the forward model and
-// reconstruction algorithms.
-// ============================================================================
 class NodeNetwork {
 public:
-    NodeNetwork() = default;
-
-    // add a node at a specific position
+    // throws std::invalid_argument if the ID is already taken
     void add_node(int id, double x, double y, double z);
 
-    // generate all unique links between nodes
-    // called after all nodes are added
-    // creates N*(N-1)/2 links for N nodes
+    // connect every pair of nodes once. call after adding all the nodes.
     void generate_links();
 
-    // ---- accessors ----
     const std::vector<Node>& get_nodes() const { return nodes_; }
     const std::vector<Link>& get_links() const { return links_; }
-    std::vector<Link>& get_links() { return links_; }
     size_t num_nodes() const { return nodes_.size(); }
     size_t num_links() const { return links_.size(); }
 
-    // get a specific node by ID
+    // look a node up by ID, throws std::out_of_range if there isn't one
     const Node& get_node(int id) const;
 
-    // ---- preset configurations ----
-    // these set up nodes in standard arrangements for testing
+    // ---- preset layouts ----
 
-    // 4 nodes in corners of a 2D square (all at same height)
+    // 4 nodes in the corners of a horizontal square, all at one height
     static NodeNetwork create_2d_square(double room_x, double room_y, double height);
 
-    // 8 nodes at corners of a 3D cube
+    // 8 nodes, one in each corner of the room. simple, but 24 of its 28 links
+    // run along the walls, floor and ceiling where nobody ever stands: only
+    // the 4 space diagonals cross the inside of the room.
     static NodeNetwork create_3d_cube(double room_x, double room_y, double room_z);
 
-    // custom number of nodes distributed around the perimeter
+    // rings of nodes around the walls, stacked in layers. each layer sits in
+    // the middle of its share of the height (2 layers in a 2m room = 0.5m and
+    // 1.5m), so no links are wasted on the floor and ceiling. with 3 layers of
+    // 8, 144 of the 276 links cross the room.
     static NodeNetwork create_perimeter(double room_x, double room_y, double room_z,
-                                         int nodes_per_layer, int num_layers);
+                                        int nodes_per_layer, int num_layers);
+
+    // the layouts used by the command line, the results and the live demo:
+    // "cube8", "ring16" (2 layers of 8) and "ring24" (3 layers of 8)
+    static NodeNetwork create_named(const std::string& name,
+                                    double room_x, double room_y, double room_z);
+    static const std::vector<std::string>& layout_names();
 
 private:
-    std::vector<Node> nodes_;   // all sensor nodes
-    std::vector<Link> links_;   // all radio links between nodes
+    std::vector<Node> nodes_;
+    std::vector<Link> links_;
 };
 
 #endif // NODE_H

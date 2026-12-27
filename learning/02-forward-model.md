@@ -26,7 +26,7 @@ $$ y_i = \sum_{j=1}^{J} W_{ij} x_j + n_i $$
 * $x_j$ is the constant attenuation inside voxel $j$.
 * $W_{ij}$ is the exact physical distance (the chord length) that the signal travels *inside* voxel $j$ on its path to the receiver.
 
-if the signal ray completely misses voxel $j$, then the distance $W_{ij}$ is simply 0. for a room with 27,000 voxels (the theoretical full-scale case), a single line-of-sight ray only passes through maybe 50 of them. the remaining 26,950 have a weight of 0. the committed simulator runs at 1,000 voxels and a ray passes through roughly 15-20, so the sparsity argument holds at every scale — most of $\mathbf{W}$ is always zero.
+if the signal ray completely misses voxel $j$, then the distance $W_{ij}$ is simply 0. for a room with 27,000 voxels (the theoretical full-scale case), a single line-of-sight ray only passes through a few dozen of them, and never more than about 90. the rest have a weight of 0. at the simulator's default of 8,000 voxels, a link passes through 21 on average. most of $\mathbf{W}$ is always zero.
 
 ## siddon's algorithm: solving the intersection
 
@@ -82,16 +82,27 @@ by iterating this algorithm over every single link pair ($N \times (N-1) / 2$ li
 
 the final step of the forward model is empirical stochasticity. a real ESP32 RSSI measurement is incredibly noisy due to multipath scattering (signals bouncing off floors and ceilings), 2.4GHz interference from bluetooth/microwaves, and hardware thermal variance. 
 
-if i reconstruct the perfect, theoretical $y_i$, the inverse solver will have an unrealistically easy time. to simulate physical hardware limits, i inject Gaussian white noise:
+if i reconstruct the perfect, theoretical $y_i$, the inverse solver will have an unrealistically easy time. to simulate physical hardware limits, i inject Gaussian white noise. this is the whole of it, from `src/forward_model.cpp`:
 
 ```cpp
-// from src/scene.cpp
-std::random_device rd;
-std::mt19937 gen(rd());
-// assume standard deviation of 1.5 dBm 
-std::normal_distribution<float> noise(0.0, 1.5); 
-
-float measured_rssi = theoretical_rssi + noise(gen);
+y(i) = loss(Scene::Include::everything) - loss(Scene::Include::static_only);
+if (noise_stddev > 0.0) y(i) += random.normal(noise_stddev);
 ```
 
-we now have our dataset $\mathbf{y}$. the physics forward model is complete. next, we construct the giant $\mathbf{W}$ matrix fully and try to run the maths in reverse.
+the first line is the calibration: walls and furniture were there before the person arrived, so only the *change* counts.
+
+two details matter here:
+
+1. **negative readings are kept.** a link that nobody blocks has a loss of 0, so with noise added it's negative half of the time. clipping those at zero looks tidier, but then the noise no longer averages to zero, and an empty room starts to look slightly full.
+2. **the seed is fixed.** the same seed gives the same noise on every platform, so a result can be reproduced exactly.
+
+## avoiding the inverse crime
+
+there's a trap in simulating data. it's tempting to compute $\mathbf{y} = \mathbf{Wx}$ and then hand the solver that $\mathbf{y}$ along with the same $\mathbf{W}$. every error made by chopping the room into voxels is then in both halves and cancels out, so the results look better than they should. it's common enough to have a name: the **inverse crime**.
+
+so the simulator has two separate models:
+
+*   `simulate_measurements` plays the real world. it works out the exact length of each link inside each obstacle's box, and never touches a voxel.
+*   `ForwardModel` builds $\mathbf{W}$. it's what the solver believes about the world, and it's slightly wrong, just as it would be with real hardware.
+
+we now have our dataset $\mathbf{y}$. next, we look at $\mathbf{W}$ as a matrix and try to run the maths in reverse.

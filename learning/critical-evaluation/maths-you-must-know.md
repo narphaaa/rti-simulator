@@ -1,13 +1,13 @@
 # maths-you-must-know: the theoretical bedrock
 
-if a lead engineer or lead engineer queries this architecture, they will not ask about c++. they will ask about the underlying assumptions you made when mapping physical reality into finite mathematics.
+if a lead engineer queries this architecture, they will not ask about c++. they will ask about the underlying assumptions you made when mapping physical reality into finite mathematics.
 
 you must be perfectly fluent in these four concepts. if asked to write them on a whiteboard, you cannot hesitate.
 
 ## 1. The Normal Equations ($\mathbf{W}^T\mathbf{Wx} = \mathbf{W}^T\mathbf{y}$)
 
 **The Concept:**
-you have a rectangular matrix equation $\mathbf{Wx} = \mathbf{y}$ (28 measurements; 1,000 voxels at the committed scale, 27,000 at full deployment). it has no direct inverse.
+you have a rectangular matrix equation $\mathbf{Wx} = \mathbf{y}$ (276 measurements and 8,000 voxels). it has no direct inverse.
 you want the Least Squares approximation.
 
 **The Derivation:**
@@ -32,10 +32,10 @@ the condition number ($\kappa$) of a matrix measures how sensitive the solution 
 
 **The Relevance:**
 in our case, the matrix $\mathbf{A}$ is $(\mathbf{W}^T\mathbf{W})$, and the data $\mathbf{b}$ is our noisy ESP32 signals $\mathbf{W}^T\mathbf{y}$.
-because our system is massively underdetermined (rank-deficient), the matrix $(\mathbf{W}^T\mathbf{W})$ is nearly singular. its condition number is practically infinite.
+because our system is massively underdetermined, the matrix $(\mathbf{W}^T\mathbf{W})$ is singular: at least 7,724 of its 8,000 eigenvalues are zero. its condition number is infinite.
 
 **The Defense:**
-"The condition number dictates the error bounds. If $\kappa$ is $10^6$, a tiny $1\%$ error in the sensor data $\mathbf{y}$ can cause a $1,000,000\%$ error in the reconstructed 3D image $\mathbf{x}$. The math becomes entirely unstable. This is the exact reason I could not use standard Least Squares and had to introduce regularisation mathematically suppress $\kappa$."
+"The condition number is the largest eigenvalue divided by the smallest, and it limits how much an error in the data can grow. If $\kappa$ is $10^6$, a $1\%$ error in the data can become an error up to a million times bigger in the image. Adding $\lambda$ to every eigenvalue changes $\kappa$ to $(s_{max} + \lambda) / (s_{min} + \lambda)$, which is never more than $1 + s_{max}/\lambda$. That's the exact sense in which regularisation tames the problem."
 
 ---
 
@@ -53,7 +53,10 @@ the new, stabilised Normal Equation becomes:
 $$ (\mathbf{W}^T \mathbf{W} + \lambda \mathbf{I}) \mathbf{x} = \mathbf{W}^T \mathbf{y} $$
 
 **The Defense:**
-"Adding the identity matrix $\mathbf{I}$ scaled by $\lambda$ guarantees that the diagonal values of the matrix are non-zero and large enough to be inverted safely. Physically, it forces the solver to prefer solutions where the voxel attenuation values remain small and smooth, preventing the noise from ripping the image apart."
+"Adding $\lambda \mathbf{I}$ shifts every eigenvalue up by $\lambda$, so none of them can be zero and the matrix always has an inverse. In practice, it makes the solver prefer small voxel values over large ones that only explain noise."
+
+**The Follow-Up:**
+"The same answer comes out of $\mathbf{W}^T(\mathbf{W}\mathbf{W}^T + \lambda \mathbf{I})^{-1}\mathbf{y}$, where the matrix has one row per link instead of one per voxel. That's $276 \times 276$ instead of $8000 \times 8000$, so the resolution stops being a problem."
 
 ---
 
@@ -63,11 +66,11 @@ $$ (\mathbf{W}^T \mathbf{W} + \lambda \mathbf{I}) \mathbf{x} = \mathbf{W}^T \mat
 radio wave power drops for two entirely separate physical reasons.
 
 1.  **Free-Space Path Loss (Inverse-Square):** As the wave expands spherically, its energy is spread over a larger area. $P \propto \frac{1}{r^2}$.
-2.  **Absorption (Attenuation):** When the wave hits water, concrete, or human flesh, the electrons in the material oscillate, turning RF energy into heat.
+2.  **Absorption (Attenuation):** When the wave hits water, concrete, or human flesh, some of its energy makes molecules and charges in the material move, and turns into heat.
 
 **The Relevance:**
 our forward model ($\Delta y_i = \sum W_{ij}x_j$) *only* models absorption. it completely ignores the inverse-square law.
 
 **The Defense:**
 why is that mathematically valid?
-"Because RTI is a differential measurement system. I record a baseline signal $y_{empty}$ before the human enters the room. The inverse-square loss is permanent; it exists in both the empty room and the occupied room. By subtracting the current measurement from the baseline ($\Delta y = y_{empty} - y_{current}$), the inverse-square geometric path loss mathematically cancels out entirely. The only thing left in $\Delta y$ is the physical absorption caused by the new obstacle."
+"Because RTI is a differential measurement system. I record a baseline signal $y_{empty}$ before the human enters the room. The inverse-square loss is permanent; it exists in both the empty room and the occupied room. By subtracting the current measurement from the baseline ($\Delta y = y_{empty} - y_{current}$), the inverse-square geometric path loss mathematically cancels out entirely. What's left in $\Delta y$ is the change caused by the new obstacle. Walls and furniture cancel out for the same reason, which is why my simulator can find someone standing behind a concrete wall. In a real room this is only approximately true, because the person changes the reflections as well."

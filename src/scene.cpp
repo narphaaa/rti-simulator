@@ -1,237 +1,234 @@
 // ============================================================================
-// scene.cpp - Implementation of Scene Builder
+// scene.cpp - Implementation of the Scene Builder
 // ============================================================================
 
 #include "scene.h"
-#include "json.hpp"
-#include <fstream>    // for file I/O
-#include <algorithm>  // for std::max
-#include <cmath>      // for mathematical operations
 
-// use the nlohmann json namespace for cleaner code
-using json = nlohmann::json;
+#include <algorithm>
+#include <cmath>
+#include <stdexcept>
 
-// ============================================================================
-// constructor
-// ============================================================================
-Scene::Scene(const std::string& name) : name_(name) {}
-
-// ============================================================================
-// add_obstacle - register an obstacle in the scene
-// ============================================================================
-void Scene::add_obstacle(const Obstacle& obstacle) {
-    obstacles_.push_back(obstacle);
+Obstacle::Obstacle(const std::string& name,
+                   double min_x, double min_y, double min_z,
+                   double max_x, double max_y, double max_z,
+                   double attenuation, bool is_static)
+    : name(name)
+    , min_x(min_x), min_y(min_y), min_z(min_z)
+    , max_x(max_x), max_y(max_y), max_z(max_z)
+    , attenuation(attenuation), is_static(is_static)
+{
+    for (double v : {min_x, min_y, min_z, max_x, max_y, max_z, attenuation}) {
+        if (!std::isfinite(v)) {
+            throw std::invalid_argument("obstacle '" + name + "' has a non-finite value");
+        }
+    }
+    if (min_x >= max_x || min_y >= max_y || min_z >= max_z) {
+        throw std::invalid_argument("obstacle '" + name + "' needs min < max on every axis");
+    }
+    if (attenuation < 0.0) {
+        throw std::invalid_argument("obstacle '" + name + "' has negative attenuation");
+    }
 }
 
-// ============================================================================
-// add_person - convenience method for a human-shaped obstacle
-// ============================================================================
-// a person is modelled as a rectangular prism:
-//   width:  0.4m (shoulder to shoulder)
-//   depth:  0.3m (front to back)
-//   height: 1.7m (feet to head)
-//   attenuation: 4.0 dB/m (water content of human body at 2.4GHz)
-//
-// centre_x, centre_y define where the person is standing on the floor.
-// the person always stands from z=0 (floor) upwards.
-// ============================================================================
+Scene::Scene(const std::string& name, double room_x, double room_y, double room_z)
+    : name_(name), room_x_(room_x), room_y_(room_y), room_z_(room_z)
+{
+    for (double v : {room_x, room_y, room_z}) {
+        if (!(v > 0.0) || !std::isfinite(v)) {
+            throw std::invalid_argument("room dimensions must be positive");
+        }
+    }
+}
+
+void Scene::add_obstacle(const Obstacle& obstacle) { obstacles_.push_back(obstacle); }
+
 void Scene::add_person(const std::string& name, double centre_x, double centre_y) {
-    double width = 0.4;   // metres
-    double depth = 0.3;   // metres
-    double height = 1.7;  // metres
-    double atten = 4.0;   // dB/m
-
-    add_obstacle(Obstacle(
-        name,
-        centre_x - width / 2.0,   // min_x
-        centre_y - depth / 2.0,   // min_y
-        0.0,                       // min_z (floor)
-        centre_x + width / 2.0,   // max_x
-        centre_y + depth / 2.0,   // max_y
-        height,                    // max_z
-        atten
-    ));
+    const double width = 0.4, depth = 0.3, height = 1.7;  // metres
+    const double attenuation = 4.0;                       // dB/m
+    add_obstacle(Obstacle(name,
+                          centre_x - width / 2, centre_y - depth / 2, 0.0,
+                          centre_x + width / 2, centre_y + depth / 2, height,
+                          attenuation));
 }
 
-// ============================================================================
-// add_wall - convenience method for a wall obstacle
-// ============================================================================
-// walls are defined by two endpoints (x1,y1) to (x2,y2), a thickness,
-// height, and attenuation value.
-//
-// for simplicity, walls are always axis-aligned (horizontal or vertical).
-// the thickness extends equally on both sides of the line.
-// ============================================================================
 void Scene::add_wall(const std::string& name,
                      double x1, double y1, double x2, double y2,
                      double thickness, double height, double attenuation) {
-    // calculate bounding box from the wall line + thickness
-    double half_t = thickness / 2.0;
-    double min_x = std::min(x1, x2) - half_t;
-    double min_y = std::min(y1, y2) - half_t;
-    double max_x = std::max(x1, x2) + half_t;
-    double max_y = std::max(y1, y2) + half_t;
+    // the thickness goes across the wall, not past its two ends
+    const bool runs_along_x = std::abs(x2 - x1) >= std::abs(y2 - y1);
+    const double pad_x = runs_along_x ? 0.0 : thickness / 2;
+    const double pad_y = runs_along_x ? thickness / 2 : 0.0;
+    add_obstacle(Obstacle(name,
+                          std::min(x1, x2) - pad_x, std::min(y1, y2) - pad_y, 0.0,
+                          std::max(x1, x2) + pad_x, std::max(y1, y2) + pad_y, height,
+                          attenuation, true));
+}
 
-    add_obstacle(Obstacle(name, min_x, min_y, 0.0, max_x, max_y, height, attenuation));
+bool Scene::wanted(const Obstacle& obstacle, Include include) {
+    if (include == Include::static_only) return obstacle.is_static;
+    if (include == Include::moving_only) return !obstacle.is_static;
+    return true;
 }
 
 // ============================================================================
-// apply_to_grid - stamp obstacles onto the voxel grid
+// path_loss - the exact line integral of attenuation through the scene
 // ============================================================================
-// for each voxel, we check if its centre point falls inside any obstacle.
-// if it does, we set the voxel's attenuation to the obstacle's value.
+// a point on the line is a + t * (b - a) with t from 0 to 1. each box covers
+// one interval of t (the overlap of its x, y and z slabs). cut the line at
+// every interval's ends, and within each piece the set of boxes is constant:
 //
-// if a voxel falls inside multiple obstacles (overlapping), we take the
-// maximum attenuation - the densest material "wins". this makes physical
-// sense because the signal gets absorbed by whatever is most opaque.
+//   loss = sum over pieces of (piece length) * (densest box covering it)
 // ============================================================================
-void Scene::apply_to_grid(VoxelGrid& grid) const {
-    // first, clear the grid to all zeros (empty room)
-    grid.reset();
+double Scene::path_loss(double ax, double ay, double az,
+                        double bx, double by, double bz, Include include) const {
+    struct Span { double enter, leave, attenuation; };
+    std::vector<Span> spans;
+    std::vector<double> cuts;
 
-    // iterate through every voxel in the grid
+    const double start[3] = {ax, ay, az};
+    const double step[3] = {bx - ax, by - ay, bz - az};
+
+    for (const auto& o : obstacles_) {
+        if (!wanted(o, include)) continue;
+        const double lo[3] = {o.min_x, o.min_y, o.min_z};
+        const double hi[3] = {o.max_x, o.max_y, o.max_z};
+
+        double enter = 0.0, leave = 1.0;
+        for (int axis = 0; axis < 3; ++axis) {
+            if (std::abs(step[axis]) < 1e-12) {
+                // parallel to this slab: either always inside it or never
+                if (start[axis] < lo[axis] || start[axis] > hi[axis]) leave = -1.0;
+                continue;
+            }
+            const double t1 = (lo[axis] - start[axis]) / step[axis];
+            const double t2 = (hi[axis] - start[axis]) / step[axis];
+            enter = std::max(enter, std::min(t1, t2));
+            leave = std::min(leave, std::max(t1, t2));
+        }
+        if (leave <= enter) continue;  // the line misses this box
+        spans.push_back({enter, leave, o.attenuation});
+        cuts.push_back(enter);
+        cuts.push_back(leave);
+    }
+
+    std::sort(cuts.begin(), cuts.end());
+    double loss = 0.0;
+    for (size_t c = 0; c + 1 < cuts.size(); ++c) {
+        const double middle = (cuts[c] + cuts[c + 1]) / 2;
+        double densest = 0.0;
+        for (const auto& s : spans) {
+            if (s.enter <= middle && middle <= s.leave) {
+                densest = std::max(densest, s.attenuation);
+            }
+        }
+        loss += (cuts[c + 1] - cuts[c]) * densest;
+    }
+    return loss * std::sqrt(step[0] * step[0] + step[1] * step[1] + step[2] * step[2]);
+}
+
+// ============================================================================
+// apply_to_grid - draw the scene onto voxels
+// ============================================================================
+// each voxel gets the average attenuation over its volume, computed exactly.
+// the edges of any obstacles cutting through the voxel split it into smaller
+// boxes, and each of those is entirely inside or outside every obstacle.
+//
+// just testing whether the voxel's centre is inside an obstacle isn't enough:
+// a 0.15m wall fits between the centres of 0.2m voxels and disappears.
+// ============================================================================
+void Scene::apply_to_grid(VoxelGrid& grid, Include include) const {
+    grid.reset();
+    const double vs = grid.get_voxel_size();
+
     for (int k = 0; k < grid.get_nz(); ++k) {
         for (int j = 0; j < grid.get_ny(); ++j) {
             for (int i = 0; i < grid.get_nx(); ++i) {
-                // get the world-space centre of this voxel
-                double cx, cy, cz;
-                grid.get_voxel_centre(i, j, k, cx, cy, cz);
+                const double lo[3] = {i * vs, j * vs, k * vs};
+                const double hi[3] = {lo[0] + vs, lo[1] + vs, lo[2] + vs};
 
-                // check against every obstacle
-                double max_atten = 0.0;
-                for (const auto& obs : obstacles_) {
-                    // is the voxel centre inside this obstacle's bounding box?
-                    if (cx >= obs.min_x && cx <= obs.max_x &&
-                        cy >= obs.min_y && cy <= obs.max_y &&
-                        cz >= obs.min_z && cz <= obs.max_z) {
-                        // take the maximum if multiple obstacles overlap
-                        max_atten = std::max(max_atten, obs.attenuation);
+                std::vector<const Obstacle*> here;
+                std::vector<double> edges[3];
+                for (const auto& o : obstacles_) {
+                    if (!wanted(o, include)) continue;
+                    const double o_lo[3] = {o.min_x, o.min_y, o.min_z};
+                    const double o_hi[3] = {o.max_x, o.max_y, o.max_z};
+                    bool overlaps = true;
+                    for (int a = 0; a < 3; ++a) {
+                        overlaps = overlaps && o_lo[a] < hi[a] && o_hi[a] > lo[a];
+                    }
+                    if (!overlaps) continue;
+                    here.push_back(&o);
+                    for (int a = 0; a < 3; ++a) {
+                        edges[a].push_back(std::clamp(o_lo[a], lo[a], hi[a]));
+                        edges[a].push_back(std::clamp(o_hi[a], lo[a], hi[a]));
                     }
                 }
+                if (here.empty()) continue;
 
-                // set the voxel value (0.0 if no obstacles hit it)
-                if (max_atten > 0.0) {
-                    grid.set(i, j, k, max_atten);
+                for (auto& e : edges) std::sort(e.begin(), e.end());
+                double total = 0.0;
+                for (size_t p = 0; p + 1 < edges[0].size(); ++p) {
+                    for (size_t q = 0; q + 1 < edges[1].size(); ++q) {
+                        for (size_t r = 0; r + 1 < edges[2].size(); ++r) {
+                            const double x = (edges[0][p] + edges[0][p + 1]) / 2;
+                            const double y = (edges[1][q] + edges[1][q + 1]) / 2;
+                            const double z = (edges[2][r] + edges[2][r + 1]) / 2;
+                            double densest = 0.0;
+                            for (const auto* o : here) {
+                                if (x > o->min_x && x < o->max_x && y > o->min_y &&
+                                    y < o->max_y && z > o->min_z && z < o->max_z) {
+                                    densest = std::max(densest, o->attenuation);
+                                }
+                            }
+                            total += densest * (edges[0][p + 1] - edges[0][p])
+                                             * (edges[1][q + 1] - edges[1][q])
+                                             * (edges[2][r + 1] - edges[2][r]);
+                        }
+                    }
                 }
+                grid.set(i, j, k, total / (vs * vs * vs));
             }
         }
     }
 }
 
-// ============================================================================
-// save_json - export scene definition to JSON
-// ============================================================================
-// saves the scene in a format that can be loaded back later.
-// useful for sharing test configurations and reproducing results.
-// ============================================================================
-void Scene::save_json(const std::string& filepath) const {
-    json j;
-    j["name"] = name_;
-    j["obstacles"] = json::array();
-
-    for (const auto& obs : obstacles_) {
-        j["obstacles"].push_back({
-            {"name", obs.name},
-            {"min", {obs.min_x, obs.min_y, obs.min_z}},
-            {"max", {obs.max_x, obs.max_y, obs.max_z}},
-            {"attenuation", obs.attenuation}
-        });
-    }
-
-    // write to file with pretty printing (4-space indent)
-    std::ofstream file(filepath);
-    if (!file.is_open()) {
-        throw std::runtime_error("could not open file for writing: " + filepath);
-    }
-    file << j.dump(4) << std::endl;
+VoxelGrid Scene::make_grid(double voxel_size) const {
+    return VoxelGrid(room_x_, room_y_, room_z_, voxel_size);
 }
 
 // ============================================================================
-// load_json - import scene from JSON file
-// ============================================================================
-Scene Scene::load_json(const std::string& filepath) {
-    std::ifstream file(filepath);
-    if (!file.is_open()) {
-        throw std::runtime_error("could not open scene file: " + filepath);
-    }
-
-    json j;
-    file >> j;
-
-    Scene scene(j.value("name", "loaded_scene"));
-
-    for (const auto& obs_json : j["obstacles"]) {
-        scene.add_obstacle(Obstacle(
-            obs_json["name"].get<std::string>(),
-            obs_json["min"][0].get<double>(),
-            obs_json["min"][1].get<double>(),
-            obs_json["min"][2].get<double>(),
-            obs_json["max"][0].get<double>(),
-            obs_json["max"][1].get<double>(),
-            obs_json["max"][2].get<double>(),
-            obs_json["attenuation"].get<double>()
-        ));
-    }
-
-    return scene;
-}
-
-// ============================================================================
-// preset scenes
+// presets - each one is also saved in scenes/ as an example file
 // ============================================================================
 
-Scene Scene::create_empty(const std::string& name) {
-    // no obstacles - used as baseline for calibration
-    return Scene(name);
-}
+Scene Scene::create_empty() { return Scene("empty"); }
 
-// ============================================================================
-// single person in the centre of a 2m x 2m room
-// ============================================================================
 Scene Scene::create_single_person_centre() {
     Scene scene("single_person_centre");
-    scene.add_person("person_1", 1.0, 1.0);  // dead centre
+    scene.add_person("person_1", 1.0, 1.0);
     return scene;
 }
 
-// ============================================================================
-// single person in the corner (harder to detect - fewer links blocked)
-// ============================================================================
 Scene Scene::create_single_person_corner() {
     Scene scene("single_person_corner");
-    scene.add_person("person_1", 0.3, 0.3);  // near node 0
+    scene.add_person("person_1", 0.3, 0.3);
     return scene;
 }
 
-// ============================================================================
-// two people at different positions
-// ============================================================================
-// this tests whether the reconstruction can resolve multiple objects
-// or if they blur into one blob
-// ============================================================================
 Scene Scene::create_two_people() {
     Scene scene("two_people");
-    scene.add_person("person_1", 0.5, 0.5);   // front-left area
-    scene.add_person("person_2", 1.5, 1.5);   // back-right area
+    scene.add_person("person_1", 0.5, 0.5);
+    scene.add_person("person_2", 1.5, 1.5);
     return scene;
 }
 
-// ============================================================================
-// person behind a wall
-// ============================================================================
-// tests through-wall detection capability.
-// the wall partially blocks signals, but not completely, so the
-// reconstruction should still detect the person behind it.
-// ============================================================================
 Scene Scene::create_person_with_wall() {
     Scene scene("person_with_wall");
-
-    // wall across the middle of the room (y = 1.0)
-    // concrete wall: 0.15m thick, 2m tall, 12 dB/m attenuation
     scene.add_wall("wall_centre", 0.0, 1.0, 2.0, 1.0, 0.15, 2.0, 12.0);
-
-    // person standing behind the wall
     scene.add_person("person_1", 1.0, 1.5);
-
     return scene;
+}
+
+std::vector<Scene> Scene::all_presets() {
+    return {create_empty(), create_single_person_centre(), create_single_person_corner(),
+            create_two_people(), create_person_with_wall()};
 }

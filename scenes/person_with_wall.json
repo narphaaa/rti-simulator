@@ -1,0 +1,39 @@
+{
+    "name": "person_with_wall",
+    "obstacles": [
+        {
+            "attenuation": 12.0,
+            "max": [
+                2.0,
+                1.075,
+                2.0
+            ],
+            "min": [
+                0.0,
+                0.925,
+                0.0
+            ],
+            "name": "wall_centre",
+            "static": true
+        },
+        {
+            "attenuation": 4.0,
+            "max": [
+                1.2,
+                1.65,
+                1.7
+            ],
+            "min": [
+                0.8,
+                1.35,
+                0.0
+            ],
+            "name": "person_1"
+        }
+    ],
+    "room": [
+        2.0,
+        2.0,
+        2.0
+    ]
+}

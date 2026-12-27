@@ -290,6 +290,8 @@
     font-weight: 500;
   }
 
+  .about a { color: inherit; }
+
   .about .tech-tags {
     display: flex;
     flex-wrap: wrap;
@@ -315,6 +317,9 @@
 
   @media (max-width: 640px) {
     .topbar { padding: 1rem 1.25rem; }
+    .topbar-links { gap: 1rem; }
+    .topbar-links a { white-space: nowrap; letter-spacing: 0.06em; }
+    .topbar-links a:nth-child(3) { display: none; }
     .hero { padding: 6rem 1.25rem 3rem; }
     .stats { gap: 1.5rem; }
     .cards { grid-template-columns: 1fr !important; }
@@ -326,8 +331,9 @@
   <nav class="topbar">
     <a href="https://0xnath-live.vercel.app" class="topbar-brand">nathan pang</a>
     <div class="topbar-links">
-      <a href="https://github.com/potionxyz/rti-simulator" target="_blank">source code</a>
-      <a href="https://github.com/potionxyz" target="_blank">github</a>
+      <a href="demo.html">live demo</a>
+      <a href="https://github.com/narphaaa/rti-simulator" target="_blank">source code</a>
+      <a href="https://github.com/narphaaa" target="_blank">github</a>
       <a href="https://0xnath-live.vercel.app" class="back-btn">← personal site</a>
     </div>
   </nav>
@@ -343,19 +349,19 @@
 
     <div class="stats">
       <div class="stat">
-        <div class="stat-value">0.025m</div>
-        <div class="stat-label">localisation accuracy</div>
+        <div class="stat-value">0.075m</div>
+        <div class="stat-label">typical error</div>
       </div>
       <div class="stat">
-        <div class="stat-value">2,819</div>
+        <div class="stat-value">2,609</div>
         <div class="stat-label">lines of C++</div>
       </div>
       <div class="stat">
-        <div class="stat-value">28</div>
+        <div class="stat-value">276</div>
         <div class="stat-label">radio links</div>
       </div>
       <div class="stat">
-        <div class="stat-value">1,000</div>
+        <div class="stat-value">8,000</div>
         <div class="stat-label">voxels</div>
       </div>
     </div>
@@ -395,10 +401,13 @@
         when a human body enters the room, it absorbs RF energy and causes a measurable drop in signal strength on any link whose line of sight it intersects. the <strong>forward model</strong> simulates this using <strong>Siddon's ray-tracing algorithm</strong> from medical imaging — calculating exact path lengths through 1,000 voxels without iterative ray-marching.
       </p>
       <p>
-        the hard part is the <strong>inverse problem</strong>: given 28 noisy measurements, recover the 1,000-voxel attenuation image. the system is severely underdetermined, so the pseudo-inverse is numerically unstable. i solve it using <strong>Tikhonov regularisation</strong> with LDLT decomposition — stabilising the matrix by penalising extreme voxel values.
+        the hard part is the <strong>inverse problem</strong>: given 28 noisy measurements, recover the 1,000-voxel attenuation image. the system is severely underdetermined, so endless different rooms fit the measurements. i solve it using <strong>Tikhonov regularisation</strong>, which picks the quietest room that fits, and a <strong>smooth</strong> version that also knows people are bigger than one voxel.
       </p>
       <p>
-        best-case localisation error is <strong>0.025m</strong> (back-projection, noiseless) and <strong>0.061m</strong> under Tikhonov with λ = 1.0. the solver stays usable up to roughly <strong>1.5 dB</strong> of Gaussian RSSI noise — the realistic operating region for cheap ESP32 hardware. all the heavy linear algebra runs in under 50ms per scene on a laptop; the 3D viewer is a pure Three.js export with no backend.
+        eight corner nodes turn out not to be enough. 24 of their 28 links run along the walls, floor and ceiling, so someone standing at a random spot is usually missed. with <strong>24 nodes in rings</strong> around the walls there are 276 links, and the simulator finds them <strong>99%</strong> of the time, typically <strong>0.075m</strong> off, with 0.5 dB of noise. it starts missing people at around <strong>1 dB</strong>. real rooms also have reflections, which this doesn't model.
+      </p>
+      <p>
+        the <strong><a href="demo.html">live demo</a></strong> is the same C++ compiled to WebAssembly, solving in your browser as you drag people around. there's no backend.
       </p>
       <div class="tech-tags">
         <span>c++17</span>
@@ -406,7 +415,7 @@
         <span>cmake</span>
         <span>siddon's algorithm</span>
         <span>tikhonov</span>
-        <span>ldlt</span>
+        <span>webassembly</span>
         <span>three.js</span>
       </div>
     </section>
@@ -414,11 +423,15 @@
     <div class="divider"></div>
 
     <div class="footer-links">
-      <a href="https://github.com/potionxyz/rti-simulator" target="_blank">
+      <a href="demo.html">
+        <svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        live demo
+      </a>
+      <a href="https://github.com/narphaaa/rti-simulator" target="_blank">
         <svg viewBox="0 0 24 24"><path d="M12 0c-6.626 0-12 5.373-12 12 0 5.302 3.438 9.8 8.207 11.387.599.111.793-.261.793-.577v-2.234c-3.338.726-4.033-1.416-4.033-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.089-.745.083-.729.083-.729 1.205.084 1.839 1.237 1.839 1.237 1.07 1.834 2.807 1.304 3.492.997.107-.775.418-1.305.762-1.604-2.665-.305-5.467-1.334-5.467-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.535-1.524.117-3.176 0 0 1.008-.322 3.301 1.23.957-.266 1.983-.399 3.003-.404 1.02.005 2.047.138 3.006.404 2.291-1.552 3.297-1.23 3.297-1.23.653 1.653.242 2.874.118 3.176.77.84 1.235 1.911 1.235 3.221 0 4.609-2.807 5.624-5.479 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.192.694.801.576 4.765-1.589 8.199-6.086 8.199-11.386 0-6.627-5.373-12-12-12z"/></svg>
         view source code
       </a>
-      <a href="https://github.com/potionxyz/rti-simulator/tree/main/docs" target="_blank">
+      <a href="https://github.com/narphaaa/rti-simulator/tree/main/docs" target="_blank">
         <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z M14 2v6h6 M16 13H8 M16 17H8 M10 9H8"/></svg>
         documentation
       </a>
@@ -428,7 +441,7 @@
       </a>
     </div>
 
-    <p class="copyright">&copy; 2026 nathan pang &middot; github.com/potionxyz &middot; imperial college london EIE applicant</p>
+    <p class="copyright">&copy; 2026 nathan pang &middot; github.com/narphaaa &middot; imperial college london EIE applicant</p>
   </section>
 
 

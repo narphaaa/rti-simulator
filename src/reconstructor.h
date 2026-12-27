@@ -1,38 +1,33 @@
 // ============================================================================
 // reconstructor.h - Reconstruction Engine (Inverse Problem Solver)
 // ============================================================================
-// this is the most important part of the whole project. the forward model
-// tells us "given obstacles, what would the sensors measure?" but the
-// reconstruction does the reverse: "given sensor measurements, where are
-// the obstacles?"
+// the forward model says "given obstacles, what do the sensors read?". this
+// goes the other way: given the readings y, recover the attenuation image x.
 //
-// mathematically, we have:
-//   y = Wx + noise
+// the difficulty is counting. 24 nodes give 276 readings, and a 2m room at
+// 0.1m has 8000 voxels. infinitely many images fit the data exactly, so each
+// method is really a different rule for choosing between them:
 //
-// and we want to find x (the attenuation image) given y (measurements)
-// and W (weight matrix).
+//   back-projection   smear every reading back along its link.  x = W^T y
+//   least squares     the smallest image that fits the data exactly
+//   tikhonov          the smallest image that fits it roughly, so that noise
+//                     isn't chased
+//   smooth            the same trade-off, plus the knowledge that people are
+//                     bigger than voxels, so neighbours should be similar
 //
-// this is an "inverse problem" and it's ill-posed, meaning:
-//   - there are far more unknowns (8000 voxels) than equations (28 links)
-//   - the system is heavily underdetermined
-//   - small noise in y can cause huge errors in x
+// ---- why this is fast ----
 //
-// to handle this, we use regularisation - adding extra constraints that
-// push the solution towards something physically reasonable.
+// the textbook formula  x = (W^T W + lambda I)^-1 W^T y  means solving a
+// voxels x voxels system: at 27,000 voxels that matrix alone is 5.8GB. but
 //
-// i've implemented three methods, from simplest to most sophisticated:
+//   (W^T W + lambda I)^-1 W^T  =  W^T (W W^T + lambda I)^-1
 //
-// 1. back-projection: fast and simple, but blurry
-//    just "spray" each measurement back along its link path
+// (multiply out both sides to check). the matrix on the right is links x
+// links, the size of the *data*, and it doesn't grow with resolution at all.
 //
-// 2. least-squares (pseudoinverse): mathematically optimal for no noise
-//    x = (W^T W)^{-1} W^T y
-//    but unstable when W^T W is nearly singular
-//
-// 3. tikhonov regularisation: the best method for this problem
-//    x = (W^T W + lambda * I)^{-1} W^T y
-//    the lambda parameter controls the trade-off between fitting the
-//    data and keeping the solution smooth
+// it's also diagonalised once, W W^T = U S U^T, after which any lambda costs
+// just a division per link. that makes it cheap to try dozens of values and
+// pick the best automatically.
 // ============================================================================
 
 #ifndef RECONSTRUCTOR_H
@@ -40,115 +35,64 @@
 
 #include "forward_model.h"
 #include "voxel_grid.h"
-#include <Eigen/Dense>
-#include <string>
 
-// ============================================================================
-// ReconstructionResult - holds the output of a reconstruction
-// ============================================================================
-// bundles the reconstructed image together with accuracy metrics
-// so we can easily compare different methods and parameters
-// ============================================================================
-struct ReconstructionResult {
-    Eigen::VectorXd image;         // the reconstructed attenuation vector
-    double mse;                    // mean squared error vs ground truth
-    double localisation_error;     // distance from true to detected peak (metres)
-    double peak_value;             // maximum reconstructed attenuation
-    int true_positives;            // voxels correctly identified as occupied
-    int false_positives;           // empty voxels incorrectly marked as occupied
-    int false_negatives;           // occupied voxels that were missed
-    std::string method;            // which algorithm was used
-};
+#include <Eigen/Dense>
+
+#include <string>
+#include <vector>
+
+enum class Method { back_projection, least_squares, tikhonov, smooth };
+
+const std::vector<Method>& all_methods();
+std::string to_string(Method method);
+Method method_from_string(const std::string& name);  // throws std::invalid_argument
 
 class Reconstructor {
 public:
-    // -----------------------------------------------------------------------
-    // constructor
-    // -----------------------------------------------------------------------
-    // takes the forward model (which contains the weight matrix W)
-    // and the voxel grid dimensions (needed to convert results back to 3D)
-    // -----------------------------------------------------------------------
-    Reconstructor(const ForwardModel& forward, const VoxelGrid& grid);
+    // pass this as lambda to have it chosen from the data
+    static constexpr double AUTO = -1.0;
 
-    // -----------------------------------------------------------------------
-    // reconstruction methods
-    // -----------------------------------------------------------------------
+    // how far apart two voxels can be and still be expected to match, in
+    // metres. about the width of a person.
+    static constexpr double DEFAULT_CORRELATION = 0.3;
 
-    // method 1: back-projection
-    // the simplest approach. for each link with attenuation y[i], add
-    // y[i] to every voxel that link passes through, weighted by the
-    // intersection length.
-    //
-    // mathematically: x = W^T * y
-    //
-    // pros: fast, always works, no matrix inversion
-    // cons: blurry, doesn't give true attenuation values
-    Eigen::VectorXd back_projection(const Eigen::VectorXd& measurements);
+    // does all the work that depends only on geometry
+    Reconstructor(const ForwardModel& forward, const VoxelGrid& grid,
+                  double correlation_length = DEFAULT_CORRELATION);
 
-    // method 2: least-squares (Moore-Penrose pseudoinverse)
-    // finds the x that minimises ||Wx - y||^2
-    //
-    // mathematically: x = (W^T W)^{-1} W^T y
-    //
-    // pros: mathematically optimal for noiseless data
-    // cons: W^T W is often singular or near-singular (can't invert it)
-    //       very sensitive to noise
-    Eigen::VectorXd least_squares(const Eigen::VectorXd& measurements);
+    // attenuation can't be negative, so every method clamps its result at zero.
+    // lambda is only used by tikhonov and smooth.
+    Eigen::VectorXd reconstruct(Method method, const Eigen::VectorXd& measurements,
+                                double lambda = AUTO) const;
 
-    // method 3: tikhonov regularisation
-    // adds a penalty term to keep the solution stable:
-    //   minimise ||Wx - y||^2 + lambda * ||x||^2
-    //
-    // mathematically: x = (W^T W + lambda * I)^{-1} W^T y
-    //
-    // lambda controls the regularisation strength:
-    //   lambda too small: noisy, spiky result (overfitting)
-    //   lambda too large: over-smoothed, washes out the signal
-    //   lambda just right: clean reconstruction with good localisation
-    //
-    // typical values: 0.01 to 10.0 depending on noise level
-    Eigen::VectorXd tikhonov(const Eigen::VectorXd& measurements, double lambda);
+    Eigen::VectorXd back_projection(const Eigen::VectorXd& measurements) const;
+    Eigen::VectorXd least_squares(const Eigen::VectorXd& measurements) const;
+    Eigen::VectorXd tikhonov(const Eigen::VectorXd& measurements, double lambda = AUTO) const;
+    Eigen::VectorXd smooth(const Eigen::VectorXd& measurements, double lambda = AUTO) const;
 
-    // -----------------------------------------------------------------------
-    // evaluation
-    // -----------------------------------------------------------------------
+    // the lambda that AUTO picks for tikhonov or smooth
+    double choose_lambda(Method method, const Eigen::VectorXd& measurements) const;
 
-    // compare a reconstruction against the ground truth scene
-    // computes MSE, localisation error, and detection stats
-    //
-    // threshold: attenuation value above which a voxel is considered
-    // "occupied" (for true/false positive calculations)
-    ReconstructionResult evaluate(const Eigen::VectorXd& reconstruction,
-                                  const VoxelGrid& ground_truth,
-                                  const std::string& method_name,
-                                  double threshold = 0.0) const;
-
-    // auto-threshold: use a percentage of the peak value
-    // e.g. threshold_pct = 0.3 means voxels above 30% of the max
-    // are considered occupied
-    ReconstructionResult evaluate_auto_threshold(
-        const Eigen::VectorXd& reconstruction,
-        const VoxelGrid& ground_truth,
-        const std::string& method_name,
-        double threshold_pct = 0.3) const;
-
-    // -----------------------------------------------------------------------
-    // utility
-    // -----------------------------------------------------------------------
-
-    // apply the reconstruction result back to a voxel grid for visualisation
-    void apply_to_grid(const Eigen::VectorXd& reconstruction,
-                       VoxelGrid& output_grid) const;
-
-    // clamp negative values to zero (attenuation can't be negative)
-    static Eigen::VectorXd clamp_non_negative(const Eigen::VectorXd& x);
+    // copy a reconstruction into a grid, for display and scoring
+    VoxelGrid to_grid(const Eigen::VectorXd& image) const;
 
 private:
-    const ForwardModel& forward_;
-    const VoxelGrid& grid_;
-    Eigen::MatrixXd W_dense_;    // dense copy of weight matrix
-    Eigen::MatrixXd WtW_;        // pre-computed W^T * W
-    Eigen::MatrixXd Wt_;         // pre-computed W^T
+    // the links x links matrix W C W^T, diagonalised. C is the prior: the
+    // identity for tikhonov, "nearby voxels are alike" for smooth.
+    struct Spectrum {
+        Eigen::MatrixXd vectors;
+        Eigen::VectorXd values;
+    };
+    static Spectrum diagonalise(const Eigen::MatrixXd& matrix);
+    static double pick_lambda(const Spectrum& s, const Eigen::VectorXd& y);
+    static Eigen::VectorXd solve(const Spectrum& s, const Eigen::VectorXd& y, double lambda);
+    void check(const Eigen::VectorXd& measurements) const;
+
+    WeightMatrix W_;
+    VoxelGrid empty_grid_;         // remembers the room's shape
+    Spectrum plain_;
+    Spectrum smooth_;
+    Eigen::MatrixXd smoothed_Wt_;  // C W^T: each link's row of W, blurred
 };
 
 #endif // RECONSTRUCTOR_H

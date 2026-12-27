@@ -2,7 +2,7 @@
 
 if you have just started sixth form, your mathematical toolkit consists of basic calculus ($\frac{dy}{dx}$), simultaneous equations, and 2d graphs ($y = mx + c$).
 
-this project operates in 3d vector space with up to 27,000 variables (at the full 3m-room theoretical scale — the committed simulator uses a smaller 1,000-voxel grid for fast iteration, but the maths scales identically). this document is a "cheat sheet" to bridge your standard AS-Level textbook into the linear algebra required for the simulator. you don't need a university degree, you just need the translation key.
+this project operates in 3d vector space with up to 27,000 variables (a 3m room at 10cm resolution. the simulator's default is a 2m room, which is 8,000, and the maths is the same). this document is a "cheat sheet" to bridge your standard AS-Level textbook into the linear algebra required for the simulator. you don't need a university degree, you just need the translation key.
 
 ---
 
@@ -14,7 +14,7 @@ $$2x + 3y = 10$$
 $$4x -  y =  6$$
 
 **The Bridge:**
-in RTI, we have 28 sensors measuring signal loss ($\mathbf{y}$). and we have 27,000 voxels in a room ($\mathbf{x}$).
+in RTI, 8 sensors give 28 links, each measuring signal loss ($\mathbf{y}$). and we have 27,000 voxels in a room ($\mathbf{x}$). (the simulator's default is 24 sensors and 276 links. 28 is easier to picture.)
 instead of writing 28 lines of equations, we use a single matrix equation:
 $$ \mathbf{Wx} = \mathbf{y} $$
 
@@ -71,7 +71,7 @@ to find the bottom of a bowl, we can't use $\frac{dy}{dx}$. we use the **vector 
 *   $\frac{dy}{dx}$ tells you the slope on a 2D page.
 *   $\nabla$ tells you the slope in every direction simultaneously. 
 
-if you set $\nabla = \mathbf{0}$ (a vector of all zeros), you have found the exact bottom of the 27,000-dimensional bowl. this is how we mathematically calculate the perfect image of the room, which leads directly to the A-Level bridge.
+if you set $\nabla = \mathbf{0}$ (a vector of all zeros), you have found the exact bottom of the 27,000-dimensional bowl. this is how we calculate the best-fitting image of the room, which leads directly to the A-Level bridge.
 ---
 
 ## 4. Waves & Power Loss (Logarithms and Decibels)

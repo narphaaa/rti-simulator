@@ -1,43 +1,43 @@
 # 01-voxel-maths: 3d space in 1d memory
 
-so before we can simulate radio waves propagating through a room, we need to construct the room in code. dealing with continuous 3D space computationally is impossible—you can't simulate finite element analysis on a space with infinite coordinate precision. 
+so before we can simulate radio waves propagating through a room, we need to construct the room in code. a computer can't store a value for every one of the infinitely many points in a continuous 3D space. 
 
 instead, we discretise the room into a uniform grid of volumetric pixels, or "voxels". 
 
 > **note on scale throughout this module:**
 > i work through this whole chapter using a reference scenario of a **3m×3m×3m room at 10cm resolution (27,000 voxels)**. that's the physically realistic target for a production ESP32 deployment in a living room.
 >
-> the *committed simulator in this repo* actually runs at a smaller scale: **2m×2m×2m at 20cm (1,000 voxels)**. this is because at 27,000 voxels, the $\mathbf{W}^T\mathbf{W}$ matrix is $27{,}000 \times 27{,}000$ which is impractical for the direct Cholesky solver i use; you'd need iterative methods like Conjugate Gradient (see `docs/05-evaluation.md` for that trade-off). the maths is identical in both cases — only the matrix dimensions change.
+> the simulator's default is a bit smaller: **2m×2m×2m at 10cm (8,000 voxels)**. the maths is identical, only the matrix dimensions change. it runs at 27,000 and beyond too, because the solver works with a links × links matrix instead of a voxels × voxels one (module 04 explains how).
 >
-> when you see "27,000" below, read it as the theoretical full-scale case. when you see "1,000", that's what actually runs when you type `./rti-simulator`.
+> when you see "27,000" below, read it as the 3m living room.
 
-think of it like finite integration. if we have a room measuring 3m $\times$ 3m $\times$ 3m, and we want 10cm resolution, we partition the space into $0.1\text{m}^3$ volumes.
+think of it like finite integration. if we have a room measuring 3m $\times$ 3m $\times$ 3m, and we want 10cm resolution, we partition the space into cubes with 0.1m sides (a volume of $0.001\text{m}^3$ each).
 
 * **x-axis (width):** $3.0\text{m} / 0.1\text{m} = 30$ voxels
 * **y-axis (depth):** 30 voxels
 * **z-axis (height):** 30 voxels
 * **total volume:** $30 \times 30 \times 30 = 27,000$ voxels.
 
-each voxel stores a single scalar value, represented as a `float` in C++. this value represents the radio attenuation coefficient of whatever occupies that physical volume. air has an attenuation close to 0. a human body (high water content, high dielectric constant) absorbs RF energy, so its attenuation is much higher.
+each voxel stores a single scalar value, represented as a `double` in C++. this value represents the radio attenuation coefficient of whatever occupies that physical volume. air has an attenuation close to 0. a human body (high water content, high dielectric constant) absorbs RF energy, so its attenuation is much higher.
 
 ## the problem with a 3d array
 
 the intuitive, naive way to store this grid in C++ is a nested vector:
-`std::vector<std::vector<std::vector<float>>> grid;`
+`std::vector<std::vector<std::vector<double>>> grid;`
 
 **never do this in high-performance computing.**
 
 why? memory allocation. a nested `std::vector` dynamically allocates memory on the heap. the vectors holding the Y and Z coordinates are not guaranteed to be physically near each other in RAM. 
 
-this destroys cache locality. modern CPUs load data from RAM into ultra-fast L1/L2 caches in blocks (cache lines). if your data is contiguous in memory, the CPU pulls in the current voxel and the next 15 voxels simultaneously. if you use a nested 3D vector, the CPU hits a pointer, has to jump to a random address in RAM to find the next voxel, and flushes the cache. 
+this destroys cache locality. modern CPUs load data from RAM into ultra-fast L1/L2 caches in blocks (cache lines). if your data is contiguous in memory, the CPU pulls in the current voxel and the next few at the same time (a 64-byte cache line holds 8 doubles). if you use a nested 3D vector, each row is a separate allocation, so moving to the next row means following a pointer to somewhere else in RAM, which may not be in the cache. 
 
-when we run the forward simulation, we have to iterate over these 27,000 voxels millions of times. cache misses will bottleneck the algorithm entirely.
+blurring the weight matrix for the `smooth` method visits every voxel for every non-zero weight, which is hundreds of millions of steps at this size. cache misses there would make it several times slower.
 
 ## the solution: linear mapping
 
 the standard solution in graphics and tensor programming is to flatten the 3D space into a single, contiguous 1D array.
 
-we allocate the memory once: `std::vector<float> grid(27000);`
+we allocate the memory once: `std::vector<double> grid(27000);`
 this guarantees the entire room sits in a single, unbroken block of RAM.
 
 but now we need a mathematical bijective mapping. if the forward model needs to check the attenuation at 3D coordinate $(x, y, z)$, where exactly does that value live in our 1D index $i$?
@@ -49,7 +49,7 @@ let:
 * $N_y$ = total voxels along the y-axis
 * $N_z$ = total voxels along the z-axis
 
-we map the coordinates using row-major order. we iterate across the x-axis. when we reach $N_x$, we increment $y$ and start a new row. when we fill a 2D slice ($N_x \times N_y$), we increment $z$ and start a new slice.
+we store x first, then y, then z. we iterate across the x-axis. when we reach $N_x$, we increment $y$ and start a new row. when we fill a 2D slice ($N_x \times N_y$), we increment $z$ and start a new slice.
 
 the formula to find index $i$ is:
 $$ i = x + (y \times N_x) + (z \times N_x \times N_y) $$
@@ -110,19 +110,18 @@ $i = 15 + 100 + 3200 = 3315$.
 
 ## c++ implementation
 
-in `src/voxel_grid.cpp`, the implementation is incredibly clean, but handles the core memory bounds. 
+in `src/voxel_grid.cpp`, this is `to_flat_index`. it checks the bounds first:
 
 ```cpp
-int VoxelGrid::GetIndex(int x, int y, int z) const {
-    // bounds checking prevents segmentation faults if the ray-tracer 
-    // overshoots the volume boundaries.
-    if (x < 0 || x >= nx_ || y < 0 || y >= ny_ || z < 0 || z >= nz_) {
-        return -1; 
+size_t VoxelGrid::to_flat_index(int i, int j, int k) const {
+    if (i < 0 || i >= nx_ || j < 0 || j >= ny_ || k < 0 || k >= nz_) {
+        throw std::out_of_range("voxel index out of bounds");
     }
-    
-    // the linear mapping mapping
-    return x + (y * nx_) + (z * nx_ * ny_);
+    return static_cast<size_t>(i) + static_cast<size_t>(j) * nx_
+           + static_cast<size_t>(k) * nx_ * ny_;
 }
 ```
+
+an index outside the grid throws an exception. returning something like `-1` instead would let a bug carry on quietly and read the wrong memory later.
 
 with the spatial memory architecture defined, we can move to the physics engine: simulating the propagation and attenuation of RF signals through this volume using Siddon's algorithm.

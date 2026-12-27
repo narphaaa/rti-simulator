@@ -67,12 +67,12 @@ you know how to invert a $2 \times 2$ or $3 \times 3$ matrix. if the determinant
 
 **The Bridge:**
 in the real world, the determinant is almost never exactly `0.00000000000`. 
-in RTI, the matrix $(\mathbf{W}^T\mathbf{W})$ is rank-deficient. due to floating-point noise on a CPU, the determinant might be `0.00000000001`. 
+in RTI, the matrix $(\mathbf{W}^T\mathbf{W})$ is rank-deficient. with 276 links and 8,000 voxels, at least 7,724 of its eigenvalues are exactly zero, so on paper it can't be inverted at all. on a CPU, floating-point rounding turns those zeros into tiny numbers like `0.0000000000000001`.
 
-it is technically invertible, but it is **ill-conditioned**.
+so the computer may invert it without complaint, and the answer is garbage. a matrix that is almost singular like this is called **ill-conditioned**.
 
 the condition number $\kappa(\mathbf{A})$ measures how close a matrix is to being singular.
 *   if $\kappa = 1$ (an identity matrix), a $1\%$ error in sensor data gives a $1\%$ error in the final image.
-*   if $\kappa = 10^7$ (our $\mathbf{W}^T\mathbf{W}$ matrix), a tiny $0.001$ change in the ESP32 noise will be multiplied by ten million when inverted, ripping the mathematical image of the room apart with extreme values.
+*   if $\kappa = 10^7$, a $1\%$ error in the data can become an error up to ten million times larger, ripping the image of the room apart with extreme values. for our $\mathbf{W}^T\mathbf{W}$, $\kappa$ is infinite.
 
 this is why we cannot solve the Normal Equations directly, and why `04-tikhonov-regularisation.md` introduces Ridge Regression to artificially lower the condition number using $\lambda\mathbf{I}$.

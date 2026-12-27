@@ -12,8 +12,8 @@ in normal maths, you just find the inverse of $\mathbf{W}$ and multiply. $\mathb
 
 but in RTI, this is completely impossible.
 
-1.  **the matrix isn't square:** for an 8-node setup, i only have 28 unique cross-links (measurements). my committed simulator carves the room into 1,000 voxels at 0.2m resolution, so $\mathbf{W}$ is a $28 \times 1000$ matrix. at the theoretical full-scale deployment (3m room, 0.1m voxels) this would grow to $28 \times 27000$. either way, you mathematically cannot invert a rectangular matrix. it's an underdetermined system; there are infinitely many ways those 28 signals could have been blocked by thousands of unknown voxel values.
-2.  **hardware noise is fatal:** even if i used a pseudo-inverse, real-world data contains noise. the inverse of a severely ill-posed matrix acts like an amplifier. a 1 dBm noise fluctuation from the ESP32 will be multiplied by millions, resulting in a reconstructed image that is just violent mathematical static swinging between $+10,000$ and $-10,000$ attenuation.
+1.  **the matrix isn't square:** 24 nodes give 276 links (measurements), and the room is carved into 8,000 voxels at 0.1m resolution, so $\mathbf{W}$ is a $276 \times 8000$ matrix. you mathematically cannot invert a rectangular matrix. it's an underdetermined system; there are infinitely many ways those 276 signals could have been blocked by thousands of unknown voxel values.
+2.  **hardware noise is fatal:** even if i used a pseudo-inverse, real-world data contains noise. it has to explain the noise as well as the person, so it fills the image with things that aren't there.
 
 ## forcing a solution: least squares
 
@@ -24,19 +24,17 @@ this is the Least Squares method from statistics. you minimise the squared error
 taking the derivative and setting it to zero gives the standard linear least squares formula:
 $$ \mathbf{x} = (\mathbf{W}^T \mathbf{W})^{-1} \mathbf{W}^T \mathbf{y} $$
 
-### hitting the computational wall
+### why it isn't enough
 
-i implemented this in C++ using the `Eigen` linear algebra library. i stored $\mathbf{W}$ as a `SparseMatrix` because 99.8% of the voxels are completely empty (the radio waves only pass through a tiny fraction of the room). storing that as a dense 2D vector would blow my RAM instantly.
+the matrix $(\mathbf{W}^T \mathbf{W})$ is $8000 \times 8000$, but there are only 276 measurements, so its rank is at most 276. it has no inverse, and that formula can't be used as it stands.
 
-but least squares failed immediately. 
-
-the new matrix $(\mathbf{W}^T \mathbf{W})$ is $N \times N$ — $1000 \times 1000$ at my committed scale, or $27000 \times 27000$ at the full theoretical deployment. because the problem is so underdetermined, this new matrix is near-singular (its condition number is astronomically high). when Eigen tried to calculate the inverse, the solver either crashed or returned pure noise. 
+the pseudoinverse gets around that by picking the smallest of all the images that fit the data. it works, but it still fits the noise exactly. over 500 random scenes it finds the person 95% of the time, and reports more than three people who aren't there.
 
 ## the fix: tikhonov regularisation
 
 how do you stop the maths from panicking? you add a physical rule.
 
-i know that a human body is solid. the attenuation should be relatively smooth across adjacent voxels. it shouldn't jump from $+5000$ to $-5000$ instantly. the mathematical solver doesn't know that; it’s just trying to fit the noisy numbers perfectly.
+the solver is just trying to fit the noisy numbers perfectly. it doesn't know that a room is mostly air.
 
 so i implemented **Tikhonov Regularisation** (also known as Ridge Regression). you add a penalty term to the error function: "find a solution that matches the data, but penalise any solution where the voxel values are huge."
 
@@ -48,27 +46,50 @@ the brilliant part of Tikhonov is how it changes the matrix formula:
 
 $$ \mathbf{x} = (\mathbf{W}^T \mathbf{W} + \lambda \mathbf{I})^{-1} \mathbf{W}^T \mathbf{y} $$
 
-that tiny $+ \lambda \mathbf{I}$ adds a constant value to the diagonal of the main matrix. physically, this makes the matrix non-singular. the condition number plummets. the matrix is now mathematically stable to invert.
+that tiny $+ \lambda \mathbf{I}$ adds a constant value to the diagonal of the main matrix. this makes the matrix non-singular. the condition number plummets. the matrix is now mathematically stable to invert.
 
-### putting it into eigen
+## making it fast
 
-translating this horrifying equation into C++ with Eigen was shockingly clean. at the committed 1,000-voxel scale, i use Eigen's dense LDLT (robust Cholesky) decomposition — it's basically instant.
+that formula still has an $8000 \times 8000$ matrix in it, which is half a gigabyte. the first version of this project solved it directly, and had to stop at 1,000 voxels.
+
+the way out wasn't a faster solver. it was noticing that there are only 276 measurements, so the real problem can't be bigger than that. this is exactly the same image:
+
+$$ \mathbf{x} = \mathbf{W}^T (\mathbf{W} \mathbf{W}^T + \lambda \mathbf{I})^{-1} \mathbf{y} $$
+
+and its matrix is $276 \times 276$ at any resolution. the proof is two lines, in `docs/math-appendix.md`.
+
+$\mathbf{W} \mathbf{W}^T$ is then split into eigenvectors and eigenvalues once, and after that each $\lambda$ only costs one division per link:
 
 ```cpp
 // from src/reconstructor.cpp
-Eigen::VectorXd Wt_y = Wt_ * measurements;
-
-// build the regularised matrix: W^T W + lambda * I
-int n = forward_.num_voxels();
-Eigen::MatrixXd regularised = WtW_ + lambda * Eigen::MatrixXd::Identity(n, n);
-
-// solve using LDLT decomposition
-// the regularisation guarantees this matrix is positive definite,
-// so the decomposition will always succeed
-Eigen::LDLT<Eigen::MatrixXd> solver(regularised);
-Eigen::VectorXd x = solver.solve(Wt_y);
+// (U S U^T + lambda I)^-1 y  =  U (S + lambda)^-1 U^T y
+const Eigen::ArrayXd scaled = (s.vectors.transpose() * y).array()
+                              / (s.values.array() + lambda);
+return s.vectors * scaled.matrix();
 ```
 
-LDLT specifically (rather than plain LLT) because $\mathbf{W}^T\mathbf{W}$ is rank-deficient before regularisation, and LDLT handles positive semi-definite matrices without crashing. at full scale with 27,000 voxels the dense solve becomes impractical ($O(N^3)$ time, gigabytes of RAM) — i'd swap to a sparse `Eigen::ConjugateGradient` iterative solver. that's the logical next step for a physical ESP32 deployment.
+| voxels | this | the direct formula |
+| --- | --- | --- |
+| 1,000 | 0.02ms | 66ms |
+| 4,096 | 0.03ms | 5.0s |
+| 32,768 | 0.04ms | needs an 8.6GB matrix |
 
-this is the core engine of the whole project. the mathematical capability to take 28 noisy cross-links from cheap ESP32 sensors, penalise the noise mathematically using Tikhonov, and spit out a stable 3D image of a human — 1,000 voxels at the committed scale, scalable up to 27,000 with an iterative solver swap.
+## choosing lambda
+
+since trying a $\lambda$ is nearly free, 71 of them are tried for every image. the winner is the one that would best predict a measurement it hadn't seen, which is called generalised cross-validation. it adapts to the noise without being told how much there is.
+
+## telling it what people look like
+
+Tikhonov has no idea that voxels have neighbours. it puts attenuation in thin streaks along the links, and where streaks cross, it looks like somebody is standing there.
+
+but people are solid, and bigger than one voxel. the `smooth` method builds that in with a covariance matrix $\mathbf{C}$, which says that voxels within about 0.3m of each other should be similar:
+
+$$ \mathbf{x} = \mathbf{C} \mathbf{W}^T (\mathbf{W} \mathbf{C} \mathbf{W}^T + \lambda \mathbf{I})^{-1} \mathbf{y} $$
+
+| 24 nodes, 0.5 dB of noise | found | median error | false targets per scan |
+| --- | --- | --- | --- |
+| least squares | 95% | 0.138m | 3.35 |
+| tikhonov | 95% | 0.121m | 2.80 |
+| smooth | 99% | 0.075m | 0.06 |
+
+this is the core engine of the whole project: take 276 noisy readings from simulated ESP32 sensors, add one sensible assumption about the world, and get back a stable 3D image of whoever is in the room.

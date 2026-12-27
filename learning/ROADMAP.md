@@ -1,8 +1,6 @@
 # syllabus: radio tomographic imaging (rti) mastery
 
 this is the master syllabus for understanding the radio tomographic imaging (rti) simulator. it is structured like a university module specification, designed specifically to bridge core mathematics and physics knowledge into applied c++ software engineering.
-2. Read `00a-the-as-level-bridge.md`: Translating GCSE to Matrix Form.
-3. Read `00b-the-a-level-bridge.md`: Mastering the Normal Equations.
 
 to defend this architecture, you cannot just know the code. you must understand the mathematical limits of the physical model.
 
@@ -18,7 +16,7 @@ work through these modules in order.
     *   matrix multiplication constraints (why an $m \times p$ matrix can only multiply a $p \times n$ matrix).
     *   the $l_2$-norm (euclidean distance/magnitude) and squared residuals.
     *   partial derivatives and gradients (finding the minimum of a scalar field).
-*   **reading:** `00-prerequisites.md`
+*   **reading:** `00-prerequisites.md`, then `00a-the-as-level-bridge.md` (from GCSE to matrix form) and `00b-the-a-level-bridge.md` (the normal equations)
 *   **checkpoint:** can you explain why minimizing a squared function requires setting its first derivative to zero?
 
 ## module 2: spatial discretisation & memory architecture
@@ -26,7 +24,7 @@ work through these modules in order.
 
 *   **topics covered:**
     *   discretizing continuous volumes into cubic metric voxels (finite integration).
-    *   the catastrophic memory fragmentation (cpu l1/l2 cache misses) of nested 3d arrays (`vector<vector<vector>>`).
+    *   the scattered memory (cpu l1/l2 cache misses) of nested 3d arrays (`vector<vector<vector>>`).
     *   bijective mapping: squashing 3d coordinates $(x,y,z)$ into a 1d linear memory block.
     *   the spatial index formula: $i = x + yN_x + zN_xN_y$.
     *   reverse mapping using integer division and modulo operators.
@@ -41,7 +39,8 @@ work through these modules in order.
     *   discrete summations: translating the integral into $\Delta y = \sum W_{ij}x_j$.
     *   parametric 3d line equations ($x(\alpha), y(\alpha), z(\alpha)$).
     *   siddon's exact ray-tracing algorithm (calculating intersection lengths without iterative ray-marching).
-    *   empirical hardware constraints: injecting normal/gaussian white noise to simulate thermal variance and multipath fading.
+    *   hardware constraints: adding gaussian noise, and why it must not be clipped at zero.
+    *   the inverse crime: why test data mustn't come from the solver's own model.
 *   **reading:** `02-forward-model.md`
 *   **checkpoint:** why is stepping 1mm at a time along a ray computationally worse than siddon's parametric intersection method?
 
@@ -50,9 +49,9 @@ work through these modules in order.
 
 *   **topics covered:**
     *   constructing the weight matrix $\mathbf{W}$ (rows = links, columns = voxels).
-    *   dimensionality traps: why an underdetermined system ($28 \times 27{,}000$ theoretical, $28 \times 1{,}000$ actual) has no exact inverse.
+    *   dimensionality traps: why an underdetermined system ($28 \times 27{,}000$ in the examples, $276 \times 8{,}000$ by default) has no exact inverse.
     *   sparse vs dense matrices: why storing $99.8\%$ zeros destroys ram.
-    *   compressed sparse row (csr) format in the c++ `eigen` library.
+    *   compressed sparse row (csr) format, and how to ask the c++ `eigen` library for it.
 *   **reading:** `03-linear-algebra.md`
 *   **checkpoint:** what is the exact physical meaning of a single numerical value stored at $W_{row=5, col=1024}$?
 
@@ -61,10 +60,12 @@ work through these modules in order.
 
 *   **topics covered:**
     *   least squares minimization: $\min ||\mathbf{Wx} - \mathbf{y}||_2^2$.
-    *   ill-posed matrices and high condition numbers: why the normal equations $(\mathbf{W}^T\mathbf{W})^{-1}$ amplify 1db of hardware noise into infinity.
-    *   tikhonov regularisation (ridge regression): adding a mathematical penalty to force physical smoothness.
+    *   ill-posed matrices: why $(\mathbf{W}^T\mathbf{W})^{-1}$ doesn't exist, and why the pseudoinverse amplifies noise.
+    *   tikhonov regularisation (ridge regression): adding a penalty on large values.
     *   the regularized equation: $\mathbf{x} = (\mathbf{W}^T\mathbf{W} + \lambda \mathbf{I})^{-1}\mathbf{W}^T\mathbf{y}$.
-    *   tuning the $\lambda$ parameter to balance data fidelity against noise suppression.
+    *   the links × links form, which makes high resolutions cheap.
+    *   choosing $\lambda$ from the data with cross-validation.
+    *   the smooth prior: telling the solver that people are bigger than voxels.
 *   **reading:** `04-tikhonov-regularisation.md`
 *   **checkpoint:** physically, what happens to the output 3d image if you set lambda ($\lambda$) to $0.0$? what happens if you set it to $1,000,000$?
 
@@ -76,7 +77,7 @@ work through these modules in order.
     *   thresholding attenuation values to locate solid matter (humans).
     *   exporting 1d vectors back into 3d spatial point clouds.
     *   json serialization and decoupling c++ math libraries from javascript/three.js renderers.
-*   **reading:** `06-visualisation.md`
+*   **reading:** `05-cpp-control-flow.md`, then `06-visualisation.md`
 *   **checkpoint:** why is it bad architectural design to write an opengl renderer directly inside the c++ solver class?
 
 ## module 7: interview defense & critical evaluation
@@ -85,7 +86,7 @@ work through these modules in order.
 *   **topics covered:**
     *   defending c++ over python for inverse sparse problems.
     *   the threat of multipath fading in true enclosed physical spaces.
-    *   computational trade-offs: voxel resolution vs conjugate gradient solver execution time.
+    *   computational trade-offs: voxel resolution, number of links and solver cost.
 *   **reading:** 
     *   `critical-evaluation/core-defenses.md`
     *   `critical-evaluation/maths-you-must-know.md` 

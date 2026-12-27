@@ -1,5 +1,7 @@
 # Development Log
 
+entries are left as they were written. some conclusions from april turned out to be wrong, and the december entry says which.
+
 ## 11 april 2026
 
 ### session 1: project setup and core data structures
@@ -67,3 +69,32 @@ the 3D viewer was the most satisfying part. it generates a standalone HTML file 
 the comparison viewer shows ground truth on the left and reconstruction on the right, which makes it immediately obvious where the reconstruction succeeds and where it struggles.
 
 deployed the viewers to vercel so they're accessible in a browser without needing to build the project.
+
+## 27 december 2026
+
+### session 5: checking everything
+
+a full review of the project, starting from a clean clone.
+
+**it didn't build.** `setup.sh` changed directory before copying the headers, so they ended up in the wrong place. CMake now downloads the libraries itself, pinned to exact versions with checksums.
+
+**the headline accuracy didn't hold up.** 0.025m came from a person in the exact centre of the room. at 150 random positions, the same program had a median error of 0.61m with 0.5dB of noise. always guessing the middle scores 0.59m on those positions.
+
+the cause is the layout. 24 of the 28 links between 8 corner nodes run along the walls, floor and ceiling. nodes in rings around the walls send many more links through the space where people stand.
+
+**the wall result was a bug.** the 0.15m wall fell between 0.2m voxel centres and was never drawn. nothing was detected, and "nothing" was scored as a position at the origin. voxels now take the fraction of them that's covered, and walls count as part of the calibrated room. a person behind concrete is now found.
+
+### session 6: a better solver
+
+- the formula was rearranged so that the matrix is links x links. 1,000 voxels used to be the practical limit. 32,768 now takes a fraction of a millisecond per image after setup.
+- lambda is chosen from the data with generalised cross-validation.
+- a new method, `smooth`, assumes that nearby voxels are alike. with 24 nodes it cuts false targets from 2.80 to 0.06 per scan.
+- measurements come from the exact geometry instead of the voxel model, so the solver isn't marked on its own approximation.
+- people are found as separate peaks on a floor map, and matched one to one with the truth. before, there was one average position for the whole room.
+
+### session 7: tests, results and the live demo
+
+- over 80 automated tests, on Linux, macOS and Windows
+- a study that measures accuracy over hundreds of random scenes. the tables in the docs are generated from it
+- the simulator compiled to WebAssembly, with a live demo where people can be dragged around
+- the documentation corrected to match, including the references
