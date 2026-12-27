@@ -10,6 +10,32 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 
 const ROOT = fileURLToPath(new URL('../../viewer', import.meta.url));
+const PACKAGES = fileURLToPath(new URL('../node_modules', import.meta.url));
+
+// the site loads three.js from public CDNs. the tests answer those requests
+// with the same files from npm, so they can't fail because a CDN is having a
+// bad day. a URL that isn't in the npm package is reported as missing.
+const CDN = [
+  ['https://cdn.jsdelivr.net/npm/three@0.188.0/', 'three'],
+  ['https://cdn.jsdelivr.net/npm/three@0.128.0/', 'three-r128'],
+  ['https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/', 'three-r128/build'],
+];
+
+async function answerExternal(route) {
+  const url = route.request().url();
+  const headers = { 'access-control-allow-origin': '*' };
+  // the pages have fallback fonts
+  if (url.startsWith('https://fonts.googleapis.com/')) {
+    return route.fulfill({ headers, contentType: 'text/css', body: '' });
+  }
+  const [prefix, folder] = CDN.find(([start]) => url.startsWith(start)) ?? [];
+  try {
+    const body = await readFile(join(PACKAGES, folder, url.slice(prefix.length)));
+    return await route.fulfill({ headers, contentType: 'text/javascript', body });
+  } catch {
+    return route.fulfill({ headers, status: 404, body: '' });
+  }
+}
 const TYPES = {
   '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.mjs': 'text/javascript',
   '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
@@ -44,6 +70,7 @@ after(async () => {
 // open a page and collect anything that goes wrong on it
 async function open(path, options = {}) {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, ...options });
+  await page.route((url) => url.hostname !== '127.0.0.1', answerExternal);
   const problems = [];
   page.on('pageerror', (error) => problems.push(String(error)));
   page.on('console', (message) => { if (message.type() === 'error') problems.push(message.text()); });
@@ -131,6 +158,7 @@ describe('the site', { concurrency: 3 }, () => {
   test('nothing overflows on a phone', async () => {
     for (const path of ['/', '/demo.html']) {
       const { page, problems } = await open(path, { viewport: { width: 360, height: 740 } });
+      if (path === '/demo.html') await page.waitForSelector('#demo[data-ready]', { state: 'attached', timeout: 20000 });
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path);
       assert.deepEqual(problems, []);
       await page.close();

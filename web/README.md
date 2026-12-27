@@ -32,7 +32,7 @@ npm test
 ```
 
 - `test:simulator` runs the committed WebAssembly and checks it against `tests/golden.json`. the native tests check the same file, so the demo is known to agree with the desktop program.
-- `test:site` opens every page in a real browser and uses the demo with a mouse and a keyboard.
+- `test:site` opens every page in a real browser and uses the demo with a mouse and a keyboard. the site loads three.js from a CDN, and the tests use the same files from npm instead, so they work offline.
 
 if a change to the maths is meant to change the answers, refresh the shared values with `UPDATE_GOLDEN=1 npm run test:simulator`.
 
